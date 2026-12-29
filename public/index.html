@@ -11,7 +11,7 @@ main{max-width:620px;margin:auto}.brand{color:#8ab4ff;font-size:12px;letter-spac
 h1{font-size:26px;margin:7px 0}.muted{color:#aab8ca;font-size:13px;line-height:1.7}.signal{font-size:38px;font-weight:850;margin:10px 0}.wait{color:#f5c76b}.call{color:#56d69a}.put{color:#ff8585}
 button{border:0;border-radius:12px;padding:13px;background:#3978df;color:white;font-size:15px;font-weight:700;margin-top:10px;width:100%}button.secondary{background:#2b3a50}button:disabled{opacity:.5}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.metric{background:#111c2b;border-radius:12px;padding:11px}.metric small{display:block;color:#9eafc4;font-size:12px}.metric b{display:block;margin-top:6px;font-size:17px}
-.row{display:flex;justify-content:space-between;align-items:center;gap:12px}.row button{width:auto;min-width:46%}.notice{font-size:12px;color:#aab8ca;line-height:1.8}.checks{display:grid;grid-template-columns:1fr 1fr;gap:8px}.check{background:#111c2b;padding:9px;border-radius:9px;font-size:12px;color:#bdc9d8}.ok{color:#72d9a8}.no{color:#f2c56b}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px}.row button{width:auto;min-width:46%}.notice{font-size:12px;color:#aab8ca;line-height:1.8}.quoteBox{background:#111c2b;border-radius:12px;padding:12px;margin-top:10px}.quoteBox input{width:100%;padding:12px;border:1px solid #40516a;border-radius:9px;background:#1b2738;color:#fff;font-size:17px;direction:ltr;text-align:left}.quoteResult{font-size:14px;font-weight:700;margin-top:9px}.checks{display:grid;grid-template-columns:1fr 1fr;gap:8px}.check{background:#111c2b;padding:9px;border-radius:9px;font-size:12px;color:#bdc9d8}.ok{color:#72d9a8}.no{color:#f2c56b}
 </style></head>
 <body><main>
 <div class="brand">SMART TOOLS · DEMO ANALYSIS</div><h1>SMART POCKET</h1><p class="muted">EUR/USD · اتجاه H1 وM15 · تأكيد M5</p>
@@ -23,8 +23,9 @@ button{border:0;border-radius:12px;padding:13px;background:#3978df;color:white;f
 <section class="card"><div class="grid">
 <div class="metric"><small>السعر</small><b id="price">—</b></div><div class="metric"><small>RSI (M5)</small><b id="rsi">—</b></div>
 <div class="metric"><small>EMA20 / H1</small><b id="e20h">—</b></div><div class="metric"><small>EMA50 / H1</small><b id="e50h">—</b></div>
-<div class="metric"><small>ATR %</small><b id="atr">—</b></div><div class="metric"><small>وقت الشمعة</small><b id="candle">—</b></div>
+<div class="metric"><small>ATR %</small><b id="atr">—</b></div><div class="metric"><small>وقت الشمعة من المزود</small><b id="candle">—</b></div><div class="metric"><small>مصدر السعر</small><b id="provider">—</b></div><div class="metric"><small>آخر جلب من المزود</small><b id="feedtime">—</b></div>
 </div></section>
+<section class="card"><b>مقارنة السعر مع Pocket Option</b><p class="muted">أدخل السعر الظاهر في Pocket Option في نفس اللحظة. المقارنة يدوية لأن التطبيق لا يملك اتصالاً رسمياً مباشراً بأسعار الوسيط.</p><div class="quoteBox"><input id="brokerPrice" inputmode="decimal" placeholder="مثال: 1.06660" aria-label="سعر Pocket Option"/><div id="quoteDiff" class="quoteResult muted">أدخل سعر الوسيط لحساب الفرق.</div></div></section>
 <section class="card"><b>شروط التحليل</b><div id="checks" class="checks" style="margin-top:12px"><div class="muted">ستظهر بعد التحليل.</div></div></section>
 <section class="card"><b>سجل التجربة</b><p class="muted">سجّل نتيجة الإشارة يدوياً بعد انتهاء مدة الاختبار. هذه النتائج سجلّك الشخصي وليست اختباراً تاريخياً.</p>
 <div class="row"><button id="won" class="secondary">نتيجة رابحة</button><button id="lost" class="secondary">نتيجة خاسرة</button></div>
@@ -64,5 +65,15 @@ $("won").addEventListener("click",()=>{const a=history();a.push("win");localStor
 $("lost").addEventListener("click",()=>{const a=history();a.push("loss");localStorage.setItem("sp-results",JSON.stringify(a));stats();});
 $("clear").addEventListener("click",()=>{if(confirm("هل تريد مسح سجل النتائج من هذا الجهاز؟")){localStorage.removeItem("sp-results");stats();}});
 if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").then(r=>registration=r).catch(()=>{});
+const brokerInput=$("brokerPrice");
+brokerInput.addEventListener("input",()=>{
+ const raw=brokerInput.value.trim().replace(",",".");
+ const broker=Number(raw);
+ if(!raw||!Number.isFinite(broker)||broker<=0){$("quoteDiff").textContent="أدخل سعراً صحيحاً من Pocket Option.";return;}
+ const appPrice=Number($("price").textContent);
+ if(!Number.isFinite(appPrice)||appPrice<=0){$("quoteDiff").textContent="حلّل السوق أولاً للحصول على سعر SMART POCKET.";return;}
+ const diff=appPrice-broker, pips=diff*10000;
+ $("quoteDiff").textContent="الفرق: "+(diff>=0?"+":"")+diff.toFixed(5)+" · "+(pips>=0?"+":"")+pips.toFixed(2)+" نقطة (pip) · SMART POCKET "+(diff>0?"أعلى":diff<0?"أقل":"مطابق");
+});
 stats();load(false);
 </script></body></html>
