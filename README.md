@@ -1,15 +1,15 @@
 # SMART POCKET
 
-A mobile-friendly, demo-only EUR/USD analysis dashboard.
+Mobile-first demo-only EUR/USD analysis dashboard.
+
+- Multi-timeframe alignment: H1 + M15 + M5
+- EMA trend, RSI momentum, ATR volatility and candle-body confirmation
+- Conservative CALL / PUT / WAIT rules; all filters must align
+- PWA install support and permission-based notifications while the app remains open
+- Local manual outcome log on the user's device
 
 ## Run
-- Node.js 18+
-- `npm install`
-- Set `TWELVEDATA_API_KEY` as an environment variable
-- `npm start`
+Node.js 18+, `npm install`, set `TWELVEDATA_API_KEY`, then `npm start`.
 
-## Deploy on Render
-Create a Web Service from this repository. Build command: `npm install`. Start command: `npm start`. Add environment variable `TWELVEDATA_API_KEY` in Render.
-
-## Important
-This app is analysis-only. It does not connect to Pocket Option, place trades, monitor continuously, or send notifications. Market data may differ from the broker feed. CALL/PUT/WAIT are experimental conditions, not predictions or guarantees. Test on a demo account only.
+## Important limitations
+This is an experimental analysis aid, not a prediction system. It does not connect to Pocket Option or place trades. Twelve Data prices may differ from the broker feed. Browser notifications poll every five minutes only while the app is open and active; this release does not provide reliable push alerts after the app is closed. No win rate is claimed. Use demo mode only.
