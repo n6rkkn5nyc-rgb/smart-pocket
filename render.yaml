@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: smart-pocket
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: TWELVEDATA_API_KEY
+        sync: false
+      - key: SYMBOL
+        value: EUR/USD
