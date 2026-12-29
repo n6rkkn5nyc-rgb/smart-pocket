@@ -12,7 +12,7 @@ async function candles(interval, outputsize=150) {
   if (!API_KEY) throw new Error("مفتاح بيانات السوق غير مضبوط على الخادم.");
   const cacheKey = interval + ":" + outputsize;
   const cached = candleCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 60_000) return cached.values;
+  if (cached && Date.now() - cached.at < 60_000) return {values:cached.values, fetchedAt:new Date(cached.at).toISOString()};
   if (candleRequests.has(cacheKey)) return candleRequests.get(cacheKey);
   const request = (async () => {
     const url = new URL("https://api.twelvedata.com/time_series");
@@ -22,8 +22,9 @@ async function candles(interval, outputsize=150) {
     if (!response.ok || data.status==="error" || !Array.isArray(data.values)) throw new Error(data.message || "تعذر جلب بيانات السوق.");
     const values = data.values.slice().reverse().map(x=>({time:x.datetime,open:+x.open,high:+x.high,low:+x.low,close:+x.close}))
       .filter(x=>[x.open,x.high,x.low,x.close].every(Number.isFinite));
-    candleCache.set(cacheKey, {at:Date.now(), values});
-    return values;
+    const fetchedAt = Date.now();
+    candleCache.set(cacheKey, {at:fetchedAt, values});
+    return {values, fetchedAt:new Date(fetchedAt).toISOString()};
   })().finally(() => candleRequests.delete(cacheKey));
   candleRequests.set(cacheKey, request);
   return request;
@@ -51,9 +52,9 @@ function atr(c,n=14) {
   return ranges.reduce((s,x)=>s+x,0)/n;
 }
 function analyze(h1,m15,m5) {
-  const h=h1.map(x=>x.close), q=m15.map(x=>x.close), m=m5.map(x=>x.close);
+  const h=h1.values.map(x=>x.close), q=m15.values.map(x=>x.close), m=m5.values.map(x=>x.close);
   const e20h=ema(h,20),e50h=ema(h,50),e20q=ema(q,20),e50q=ema(q,50),e20m=ema(m,20);
-  const momentum=rsi(m), volatility=atr(m), last=m5[m5.length-1],prev=m5[m5.length-2];
+  const momentum=rsi(m), volatility=atr(m), last=m5.values[m5.values.length-1],prev=m5.values[m5.values.length-2];
   const price=last.close, range=Math.max(last.high-last.low,1e-9), body=Math.abs(last.close-last.open)/range;
   const bullish=last.close>last.open, bearish=last.close<last.open;
   const atrPct=volatility && price ? volatility/price : null;
@@ -71,12 +72,12 @@ function analyze(h1,m15,m5) {
     else reason="انتظار: لم تجتمع كل شروط الاتجاه والزخم والشمعة والتذبذب.";
     checks.push({name:"اتجاه H1",ok:up1||down1},{name:"تأكيد M15",ok:(up1&&up15)||(down1&&down15)},{name:"السعر مقابل EMA20 M5",ok:price>e20m||price<e20m},{name:"RSI ضمن النطاق",ok:(momentum>=52&&momentum<=67)||(momentum<=48&&momentum>=33)},{name:"شمعة تأكيد",ok:(bullish||bearish)&&body>=0.45},{name:"التذبذب مناسب",ok:volOk});
   }
-  return {symbol:"EUR/USD",signal,reason,price,rsi:+momentum?.toFixed(2),atr:volatility?+volatility.toFixed(6):null,atrPercent:atrPct?+(atrPct*100).toFixed(4):null,ema20H1:e20h?+e20h.toFixed(5):null,ema50H1:e50h?+e50h.toFixed(5):null,ema20M15:e20q?+e20q.toFixed(5):null,ema50M15:e50q?+e50q.toFixed(5):null,ema20M5:e20m?+e20m.toFixed(5):null,checks,timeframe:"H1 + M15 + M5",expiryMinutes:5,mode:"demo-only",calculatedAt:new Date().toISOString(),candleTime:last?.time||null};
+  return {symbol:"EUR/USD",signal,reason,price,priceProvider:"Twelve Data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last?.time||null,rsi:+momentum?.toFixed(2),atr:volatility?+volatility.toFixed(6):null,atrPercent:atrPct?+(atrPct*100).toFixed(4):null,ema20H1:e20h?+e20h.toFixed(5):null,ema50H1:e50h?+e50h.toFixed(5):null,ema20M15:e20q?+e20q.toFixed(5):null,ema50M15:e50q?+e50q.toFixed(5):null,ema20M5:e20m?+e20m.toFixed(5):null,checks,timeframe:"H1 + M15 + M5",expiryMinutes:5,mode:"demo-only",calculatedAt:new Date().toISOString(),candleTime:last?.time||null};
 }
 app.get("/api/signal",async(_req,res)=>{
  try{
   const [h1,m15,m5]=await Promise.all([candles("1h",120),candles("15min",120),candles("5min",100)]);
-  if(h1.length<60||m15.length<60||m5.length<30)throw new Error("البيانات المتاحة غير كافية؛ الإشارة WAIT.");
+  if(h1.values.length<60||m15.values.length<60||m5.values.length<30)throw new Error("البيانات المتاحة غير كافية؛ الإشارة WAIT.");
   res.json(analyze(h1,m15,m5));
  }catch(e){res.status(503).json({mode:"demo-only",signal:"WAIT",error:e.message});}
 });
