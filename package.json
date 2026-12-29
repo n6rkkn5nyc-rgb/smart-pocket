@@ -1,0 +1,10 @@
+{
+  "name": "smart-pocket",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Demo-only market analysis dashboard for EUR/USD",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "express": "^4.21.2" }
+}
