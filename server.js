@@ -6,15 +6,27 @@ const API_KEY = process.env.TWELVEDATA_API_KEY;
 app.use(express.static(path.join(__dirname, "public")));
 app.get("/api/health", (_req, res) => res.json({ok:true, mode:"demo-only", providerConfigured:Boolean(API_KEY)}));
 
+const candleCache = new Map();
+const candleRequests = new Map();
 async function candles(interval, outputsize=150) {
   if (!API_KEY) throw new Error("مفتاح بيانات السوق غير مضبوط على الخادم.");
-  const url = new URL("https://api.twelvedata.com/time_series");
-  for (const [k,v] of Object.entries({symbol:"EUR/USD", interval, outputsize:String(outputsize), apikey:API_KEY})) url.searchParams.set(k,v);
-  const response = await fetch(url);
-  const data = await response.json();
-  if (!response.ok || data.status==="error" || !Array.isArray(data.values)) throw new Error(data.message || "تعذر جلب بيانات السوق.");
-  return data.values.slice().reverse().map(x=>({time:x.datetime,open:+x.open,high:+x.high,low:+x.low,close:+x.close}))
-    .filter(x=>[x.open,x.high,x.low,x.close].every(Number.isFinite));
+  const cacheKey = interval + ":" + outputsize;
+  const cached = candleCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 60_000) return cached.values;
+  if (candleRequests.has(cacheKey)) return candleRequests.get(cacheKey);
+  const request = (async () => {
+    const url = new URL("https://api.twelvedata.com/time_series");
+    for (const [k,v] of Object.entries({symbol:"EUR/USD", interval, outputsize:String(outputsize), apikey:API_KEY})) url.searchParams.set(k,v);
+    const response = await fetch(url);
+    const data = await response.json();
+    if (!response.ok || data.status==="error" || !Array.isArray(data.values)) throw new Error(data.message || "تعذر جلب بيانات السوق.");
+    const values = data.values.slice().reverse().map(x=>({time:x.datetime,open:+x.open,high:+x.high,low:+x.low,close:+x.close}))
+      .filter(x=>[x.open,x.high,x.low,x.close].every(Number.isFinite));
+    candleCache.set(cacheKey, {at:Date.now(), values});
+    return values;
+  })().finally(() => candleRequests.delete(cacheKey));
+  candleRequests.set(cacheKey, request);
+  return request;
 }
 function ema(a,n) {
   if(a.length<n) return null;
