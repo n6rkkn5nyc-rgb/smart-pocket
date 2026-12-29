@@ -1,0 +1,4 @@
+self.addEventListener("install",event=>{event.waitUntil(caches.open("smart-pocket-v2").then(c=>c.addAll(["/","/manifest.json","/icon.svg"])));self.skipWaiting();});
+self.addEventListener("activate",event=>{event.waitUntil(self.clients.claim());});
+self.addEventListener("fetch",event=>{if(event.request.method!=="GET")return;const u=new URL(event.request.url);if(u.origin!==location.origin||u.pathname.startsWith("/api/"))return;event.respondWith(fetch(event.request).catch(()=>caches.match(event.request).then(r=>r||caches.match("/"))));});
+self.addEventListener("notificationclick",event=>{event.notification.close();event.waitUntil(clients.matchAll({type:"window",includeUncontrolled:true}).then(list=>{for(const c of list){if("focus"in c)return c.focus();}return clients.openWindow("/");}));});
