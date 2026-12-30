@@ -54,7 +54,8 @@ window.liveTick=null;
   window.delayedTick={price:Number(d.price),timestamp:Number(d.timestamp),receivedAt:Date.now()};
   window.liveTick=null;priceEl.textContent=Number(d.price).toFixed(5)+" · متأخر";
   statusEl.textContent="سعر متأخر منذ "+age+" ثانية · ليس سعراً لحظياً · الإشارة متوقفة WAIT";
- });\n stream.addEventListener("price",e=>{
+ });
+ stream.addEventListener("price",e=>{
   let d;try{d=JSON.parse(e.data)}catch{return;}
   if(d.symbol!=="EUR/USD"||!Number.isFinite(Number(d.price)))return;
   const providerAgeMs=Date.now()-Number(d.timestamp)*1000;
