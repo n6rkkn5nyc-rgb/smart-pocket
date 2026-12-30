@@ -180,8 +180,8 @@ async function scanNextAsset(){
  if(scanBusy||!API_KEY)return;
  scanBusy=true;
  const symbol=ASSETS[scanCursor];
- try{scanState.results[symbol]=await signalFor(symbol);scanState.results[symbol].scanStatus="scanned";}
- catch(e){scanState.results[symbol]={symbol,signal:"WAIT",technicalScore:0,error:e.message,mode:"unavailable",scanStatus:"error",calculatedAt:now()};}
+ try{scanState.results[symbol]=await signalFor(symbol);scanState.results[symbol].scanStatus="scanned";console.log("Background scan",symbol,scanState.results[symbol].signal,scanState.results[symbol].freshness||"unknown");}
+ catch(e){scanState.results[symbol]={symbol,signal:"WAIT",technicalScore:0,error:e.message,mode:"unavailable",scanStatus:"error",calculatedAt:now()};console.warn("Background scan unavailable",symbol);}
  scanState.lastSymbol=symbol;scanState.updatedAt=now();scanCursor=(scanCursor+1)%ASSETS.length;
  scanState.nextScanAt=new Date(Date.now()+60000).toISOString();
  scanBusy=false;
