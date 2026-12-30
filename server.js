@@ -38,12 +38,19 @@ const hasFreshLiveTick = () => Boolean(liveTick && Date.now()-liveTick.receivedA
 const intervalMs = i => ({ "1min":60000,"5min":300000,"15min":900000,"1h":3600000,"4h":14400000,"1day":86400000 }[i] || 300000);
 
 app.get("/api/health", (_req,res) => res.json({
-  ok:true, version:"2.2.5", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
+   ok:true, version:"2.2.6", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
   providerStatus:!API_KEY?"missing_key":(liveStreamStatus==="live"&&hasFreshLiveTick()?"live":liveStreamStatus),
   liveStreamStatus, liveTickFresh:hasFreshLiveTick(), liveTickCount,
   liveTickAgeSeconds:liveTick?Math.max(0,Math.floor((Date.now()-liveTick.receivedAt)/1000)):null,
   providerTickAgeSeconds:liveTick?Math.floor((Date.now()-liveTick.timestamp*1000)/1000):null,
   lastLiveTickAt:liveTick?new Date(liveTick.timestamp*1000).toISOString():null,
+  serverTime:now(), observedTickCount, staleTickCount,
+  lastObservedTickAt:lastObservedTick?new Date(lastObservedTick.timestamp*1000).toISOString():null,
+  lastObservedReceivedAt:lastObservedTick?new Date(lastObservedTick.receivedAt).toISOString():null,
+  lastObservedProviderAgeSeconds:lastObservedTick?Math.floor((Date.now()-lastObservedTick.timestamp*1000)/1000):null,
+  lastObservedReceiptAgeSeconds:lastObservedTick?Math.max(0,Math.floor((Date.now()-lastObservedTick.receivedAt)/1000)):null,
+  lastRejectedStaleTickAt:lastRejectedStaleTick?new Date(lastRejectedStaleTick.timestamp*1000).toISOString():null,
+  lastRejectedStaleProviderAgeSeconds:lastRejectedStaleTick?Math.floor((Date.now()-lastRejectedStaleTick.timestamp*1000)/1000):null,
   lastLiveError, mode:API_KEY?"configured":"unavailable",
   scanner:{mode:"EUR_USD_every_five_minutes",lastAsset:scanState.lastSymbol,lastUpdatedAt:scanState.updatedAt},
   assets:ASSETS, supportedExpiries:[5,15], updatedAt:now(),
@@ -251,7 +258,7 @@ app.get("/api/history",async(req,res)=>{
  catch(e){res.status(503).json({error:e.message,mode:"unavailable"});}
 });
 
-let liveSocket=null,liveTick=null,lastObservedTick=null,liveStreamStatus="disconnected",liveClients=new Set(),liveHeartbeat=null,liveReconnect=null,liveRetryMs=5000,liveFirstTickLogged=false,liveTickCount=0,lastLiveError=null;
+let liveSocket=null,liveTick=null,lastObservedTick=null,lastRejectedStaleTick=null,observedTickCount=0,staleTickCount=0,liveStreamStatus="disconnected",liveClients=new Set(),liveHeartbeat=null,liveReconnect=null,liveRetryMs=5000,liveFirstTickLogged=false,liveTickCount=0,lastLiveError=null;
 function publishLiveEvent(event,payload){
   const line="event: "+event+"\ndata: "+JSON.stringify(payload)+"\n\n";
   for(const client of liveClients){try{client.write(line);}catch{liveClients.delete(client);}}
@@ -280,8 +287,8 @@ function connectLivePriceStream(){
     }else if(msg.event==="price"&&msg.symbol==="EUR/USD"&&Number.isFinite(Number(msg.price))&&Number.isFinite(Number(msg.timestamp))){
       const providerAgeMs=Date.now()-Number(msg.timestamp)*1000;
       if(providerAgeMs< -5000||providerAgeMs>600000){liveStreamStatus="stale_tick";publishLiveEvent("status",{status:liveStreamStatus,providerAgeSeconds:Math.floor(providerAgeMs/1000)});return;}
-      const observed={symbol:"EUR/USD",price:Number(msg.price),timestamp:Number(msg.timestamp),receivedAt:Date.now(),provider:"Twelve Data",type:msg.type||"Forex"};lastObservedTick=observed;
-      if(providerAgeMs>15000){liveStreamStatus="stale_tick";publishLiveEvent("delayed_price",observed);publishLiveEvent("status",{status:liveStreamStatus,providerAgeSeconds:Math.floor(providerAgeMs/1000)});return;}
+      const observed={symbol:"EUR/USD",price:Number(msg.price),timestamp:Number(msg.timestamp),receivedAt:Date.now(),provider:"Twelve Data",type:msg.type||"Forex"};lastObservedTick=observed;observedTickCount++;
+      if(providerAgeMs>15000){staleTickCount++;lastRejectedStaleTick=observed;liveStreamStatus="stale_tick";publishLiveEvent("delayed_price",observed);publishLiveEvent("status",{status:liveStreamStatus,providerAgeSeconds:Math.floor(providerAgeMs/1000)});return;}
       liveTick=observed;liveTickCount++;lastLiveError=null;
       if(!liveFirstTickLogged){liveFirstTickLogged=true;console.log("First live EUR/USD tick received",liveTick.price,new Date(liveTick.timestamp*1000).toISOString());}
       liveStreamStatus="live";publishLiveEvent("price",liveTick);
