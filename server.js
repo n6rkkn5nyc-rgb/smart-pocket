@@ -1,4 +1,5 @@
 const express = require("express");
+const WebSocket = require("ws");
 const path = require("path");
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -44,6 +45,19 @@ app.get("/api/health", (_req,res) => res.json({
   disclaimer:"External market feed; not Pocket Option OTC quotes."
 }));
 app.get("/api/assets", (_req,res) => res.json({assets:ASSETS,notice:"هذه أصول السوق العادي؛ لا تمثل أسعار OTC الخاصة بالوسيط."}));
+app.get("/api/tick",(_req,res)=>res.json({symbol:"EUR/USD",tick:liveTick,streamStatus:liveStreamStatus,provider:"Twelve Data",note:"External forex feed; not Pocket Option OTC."}));
+app.get("/api/ticks", (req,res) => {
+  res.setHeader("Content-Type","text/event-stream");
+  res.setHeader("Cache-Control","no-cache, no-transform");
+  res.setHeader("Connection","keep-alive");
+  res.flushHeaders?.();
+  res.write("retry: 5000\n\n");
+  liveClients.add(res);
+  res.write("event: status\ndata: "+JSON.stringify({status:liveStreamStatus})+"\n\n");
+  if(liveTick)res.write("event: price\ndata: "+JSON.stringify(liveTick)+"\n\n");
+  const keepAlive=setInterval(()=>{try{res.write(": keepalive\\n\\n");}catch{}},20000);
+  req.on("close",()=>{clearInterval(keepAlive);liveClients.delete(res);});
+});
 
 async function candles(symbol, interval, outputsize=180) {
   if (!API_KEY) throw new Error("مفتاح Twelve Data غير مضبوط على الخادم.");
@@ -229,8 +243,52 @@ app.get("/api/history",async(req,res)=>{
  try{const d=await candles(symbol,interval,Math.min(500,Math.max(60,Number(req.query.outputsize)||200)));res.json({symbol,interval,provider:d.provider,fetchedAt:d.fetchedAt,values:d.values});}
  catch(e){res.status(503).json({error:e.message,mode:"unavailable"});}
 });
+
+let liveSocket=null,liveTick=null,liveStreamStatus="disconnected",liveClients=new Set(),liveHeartbeat=null,liveReconnect=null,liveRetryMs=5000;
+function publishLiveEvent(event,payload){
+  const line="event: "+event+"\\ndata: "+JSON.stringify(payload)+"\\n\\n";
+  for(const client of liveClients){try{client.write(line);}catch{liveClients.delete(client);}}
+}
+function connectLivePriceStream(){
+  if(!API_KEY){liveStreamStatus="missing_api_key";return;}
+  if(liveSocket&&(liveSocket.readyState===WebSocket.OPEN||liveSocket.readyState===WebSocket.CONNECTING))return;
+  clearTimeout(liveReconnect);
+  liveStreamStatus="connecting";publishLiveEvent("status",{status:liveStreamStatus});
+  const socket=new WebSocket("wss://ws.twelvedata.com/v1/quotes/price?apikey="+encodeURIComponent(API_KEY));
+  liveSocket=socket;
+  socket.on("open",()=>{
+    liveRetryMs=5000;liveStreamStatus="subscribing";
+    socket.send(JSON.stringify({action:"subscribe",params:{symbols:"EUR/USD"}}));
+    liveHeartbeat=setInterval(()=>{if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify({action:"heartbeat"}));},10000);
+    publishLiveEvent("status",{status:liveStreamStatus});
+    console.log("Twelve Data WebSocket connected; subscribing EUR/USD");
+  });
+  socket.on("message",(raw)=>{
+    let msg;try{msg=JSON.parse(raw.toString());}catch{return;}
+    if(msg.event==="subscribe-status"){
+      const ok=Array.isArray(msg.success)&&msg.success.some(x=>x.symbol==="EUR/USD");
+      liveStreamStatus=ok?"subscribed":(msg.status==="error"?"subscription_error":"subscription_pending");
+      publishLiveEvent("status",{status:liveStreamStatus,details:msg.fails||[]});
+      console.log("Twelve Data subscription",liveStreamStatus);
+    }else if(msg.event==="price"&&msg.symbol==="EUR/USD"&&Number.isFinite(Number(msg.price))&&Number.isFinite(Number(msg.timestamp))){
+      liveTick={symbol:"EUR/USD",price:Number(msg.price),timestamp:Number(msg.timestamp),receivedAt:Date.now(),provider:"Twelve Data",type:msg.type||"Forex"};
+      liveStreamStatus="live";publishLiveEvent("price",liveTick);
+    }else if(msg.event==="status"){
+      publishLiveEvent("status",{status:msg.status||"provider_status",message:msg.message||""});
+    }
+  });
+  socket.on("error",(err)=>{liveStreamStatus="connection_error";console.warn("Twelve Data WebSocket error:",err.message);publishLiveEvent("status",{status:liveStreamStatus});});
+  socket.on("close",()=>{
+    clearInterval(liveHeartbeat);liveHeartbeat=null;
+    liveSocket=null;liveStreamStatus="disconnected";publishLiveEvent("status",{status:liveStreamStatus});
+    liveReconnect=setTimeout(connectLivePriceStream,liveRetryMs);
+    liveRetryMs=Math.min(60000,liveRetryMs*2);
+  });
+}
+
 app.listen(PORT,()=>{
  console.log("SMART POCKET listening on "+PORT);
+ connectLivePriceStream();
  const first=setTimeout(()=>scanNextAsset().catch(e=>console.error("Initial scan:",e.message)),30000);first.unref?.();
  const timer=setInterval(()=>scanNextAsset().catch(e=>console.error("Background scan:",e.message)),300000);timer.unref?.();
 });
