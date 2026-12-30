@@ -1,6 +1,6 @@
 {
   "name": "smart-pocket",
-  "version": "2.2.4",
+  "version": "2.2.5",
   "private": true,
   "description": "Arabic EUR/USD technical analysis with optional live price streaming",
   "main": "server.js",
