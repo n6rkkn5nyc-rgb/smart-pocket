@@ -37,11 +37,11 @@ const now = () => new Date().toISOString();
 const intervalMs = i => ({ "1min":60000,"5min":300000,"15min":900000,"1h":3600000,"4h":14400000,"1day":86400000 }[i] || 300000);
 
 app.get("/api/health", (_req,res) => res.json({
-  ok:true, version:"2.2.0", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
+  ok:true, version:"2.2.1", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
   providerStatus:API_KEY?"configured_not_verified_until_market_request":"missing_key",
   mode:API_KEY?"configured_unverified":"unavailable",
   scanner:{mode:"EUR_USD_only_every_five_minutes",lastAsset:scanState.lastSymbol,lastUpdatedAt:scanState.updatedAt},
-  assets:ASSETS, supportedExpiries:EXPIRIES, updatedAt:now(),
+  assets:ASSETS, supportedExpiries:[5,15], updatedAt:now(),
   disclaimer:"External market feed; not Pocket Option OTC quotes."
 }));
 app.get("/api/assets", (_req,res) => res.json({assets:ASSETS,notice:"هذه أصول السوق العادي؛ لا تمثل أسعار OTC الخاصة بالوسيط."}));
@@ -153,7 +153,7 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const bodyQuality=Math.min(1,body/0.8);
  const trendQuality=Math.min(1,trendStrength/0.001);
  const score=signal==="WAIT"?Math.max(callScore,putScore):Math.round(80+5*Number(alignedStack)+5*momentumQuality+5*bodyQuality+5*trendQuality);
- const smartExpiry=atrPct>0.0012?1:atrPct>0.00065?2:trendStrength>0.0008&&body>0.6?15:5;
+ const smartExpiry=trendStrength>0.0008&&body>0.6?15:5;
  const expiryMinutes=EXPIRIES.includes(Number(requestedExpiry))?Number(requestedExpiry):smartExpiry;
  const checks=[
   {name:"اتجاه H1",ok:upH||downH},{name:"تأكيد اتجاه M15",ok:(upH&&upQ)||(downH&&downQ)},
@@ -186,7 +186,7 @@ async function signalFor(symbol,expiry=0){
 app.get("/api/signal",async(req,res)=>{
  const symbol=String(req.query.symbol||"EUR/USD").toUpperCase(),expiry=Number(req.query.expiry)||0;
  try{if(!ASSETS.includes(symbol))return res.status(400).json({signal:"WAIT",error:"الأصل غير مدعوم."});
- if(expiry&&!EXPIRIES.includes(expiry))return res.status(400).json({signal:"WAIT",error:"المدة يجب أن تكون 1 أو 2 أو 5 أو 15 دقيقة."});
+ if(expiry&&![5,15].includes(expiry))return res.status(400).json({signal:"WAIT",error:"المدد المتاحة حالياً للتحليل المباشر هي 5 أو 15 دقيقة؛ 1 و2 دقيقة معطلتان حتى يتوفر تحليل مستقل موثوق."});
  const d=await signalFor(symbol,expiry);const tickAge=liveTick?Math.max(0,Date.now()-liveTick.receivedAt):Infinity;if(!liveTick||tickAge>15000){d.signal="WAIT";d.signalStatus="WAIT";d.technicalScore=0;d.reason="لا يوجد tick لحظي حديث خلال آخر 15 ثانية؛ تم إيقاف إشارة الدخول حتى يعود البث."; }res.json(d);
  }catch(e){res.status(503).json({mode:"unavailable",signal:"WAIT",error:e.message,calculatedAt:now()});}
 });
