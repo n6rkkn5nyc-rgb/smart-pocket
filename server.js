@@ -1,9 +1,13 @@
 const express = require("express");
 const WebSocket = require("ws");
 const path = require("path");
+const crypto = require("crypto");
 const app = express();
 const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.TWELVEDATA_API_KEY;
+const SCREEN_INGEST_TOKEN = process.env.SCREEN_INGEST_TOKEN || "";
+let latestScreenFrame = null;
+const screenUploadHits = new Map();
 app.disable("x-powered-by");
 app.set("trust proxy",1);
 app.use((req,res,next)=>{
@@ -13,6 +17,19 @@ app.use((req,res,next)=>{
  res.setHeader("Permissions-Policy","camera=(), microphone=(), geolocation=()");
  if(req.path.startsWith("/api/") || req.path==="/" || req.path==="/index.html" || req.path==="/sw.js" || req.path==="/manifest.json")res.setHeader("Cache-Control","no-store, max-age=0, must-revalidate");
  next();
+});
+app.use(express.json({limit:"4mb",strict:true}));
+app.use("/ingest/screen",(req,res,next)=>{
+  if(!SCREEN_INGEST_TOKEN || SCREEN_INGEST_TOKEN.length<32)return res.status(503).json({ok:false,error:"Screen receiver is not configured."});
+  const supplied=String(req.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+  const a=Buffer.from(supplied),b=Buffer.from(SCREEN_INGEST_TOKEN);
+  if(a.length!==b.length || !crypto.timingSafeEqual(a,b))return res.status(401).json({ok:false,error:"Unauthorized."});
+  const ip=String(req.ip||req.socket.remoteAddress||"unknown"),t=Date.now();
+  const bucket=screenUploadHits.get(ip);
+  if(bucket&&t-bucket.start<60000&&bucket.count>=120)return res.status(429).json({ok:false,error:"Upload rate limit exceeded."});
+  if(!bucket||t-bucket.start>=60000)screenUploadHits.set(ip,{start:t,count:1});else bucket.count++;
+  if(screenUploadHits.size>2000)for(const [key,value] of screenUploadHits)if(t-value.start>60000)screenUploadHits.delete(key);
+  next();
 });
 app.use(express.static(path.join(__dirname, "public"),{etag:true,maxAge:"5m"}));
 
@@ -37,6 +54,28 @@ const now = () => new Date().toISOString();
 const hasFreshLiveTick = () => Boolean(liveTick && Date.now()-liveTick.receivedAt<=15000 && Date.now()-liveTick.timestamp*1000>=-5000 && Date.now()-liveTick.timestamp*1000<=15000);
 const intervalMs = i => ({ "1min":60000,"5min":300000,"15min":900000,"1h":3600000,"4h":14400000,"1day":86400000 }[i] || 300000);
 
+// Authenticated receiver for a future iOS ReplayKit companion. Frames are memory-only.
+app.post("/ingest/screen/frame",(req,res)=>{
+  const mime=String(req.body?.mimeType||"");
+  const encoded=String(req.body?.imageBase64||"");
+  const capturedAt=Number(req.body?.capturedAt||Date.now());
+  if(!["image/jpeg","image/png","image/webp"].includes(mime))return res.status(415).json({ok:false,error:"Unsupported image type."});
+  if(!encoded||encoded.length>3_000_000||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(413).json({ok:false,error:"Invalid or oversized frame."});
+  if(!Number.isFinite(capturedAt)||capturedAt>Date.now()+5000||Date.now()-capturedAt>60000)return res.status(400).json({ok:false,error:"Frame timestamp is outside the accepted window."});
+  const bytes=Buffer.from(encoded,"base64");
+  if(!bytes.length||bytes.length>2_250_000)return res.status(413).json({ok:false,error:"Frame is too large."});
+  latestScreenFrame={mimeType:mime,imageBase64:encoded,capturedAt,receivedAt:Date.now(),bytes:bytes.length};
+  res.status(202).json({ok:true,receivedAt:latestScreenFrame.receivedAt,bytes:latestScreenFrame.bytes});
+});
+app.get("/ingest/screen/status",(_req,res)=>res.json({
+  ok:true,configured:true,hasFrame:Boolean(latestScreenFrame),
+  lastFrameAgeSeconds:latestScreenFrame?Math.max(0,Math.floor((Date.now()-latestScreenFrame.receivedAt)/1000)):null,
+  note:"Frames are held in memory only and are not persisted."
+}));
+app.get("/ingest/screen/latest",(_req,res)=>{
+  if(!latestScreenFrame)return res.status(404).json({ok:false,error:"No screen frame received yet."});
+  res.json(latestScreenFrame);
+});
 app.get("/api/health", (_req,res) => res.json({
    ok:true, version:"2.2.6", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
   providerStatus:!API_KEY?"missing_key":(liveStreamStatus==="live"&&hasFreshLiveTick()?"live":liveStreamStatus),
