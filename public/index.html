@@ -53,7 +53,8 @@ window.liveTick=null;
   priceEl.textContent=window.liveTick.price.toFixed(5);
   statusEl.textContent="سعر لحظي · "+new Date(window.liveTick.timestamp*1000).toLocaleTimeString("ar")+" · Twelve Data";
  });
- stream.onerror=()=>{window.liveTick=null;priceEl.textContent="غير متاح";statusEl.textContent="البث غير متاح حالياً؛ لا يوجد سعر لحظي مؤكد.";};\n setInterval(()=>{if(window.liveTick&&Date.now()-window.liveTick.receivedAt>15000){window.liveTick=null;priceEl.textContent="غير متاح";statusEl.textContent="انتهت صلاحية آخر tick؛ ننتظر سعراً جديداً."; }},1000);
+ stream.onerror=()=>{window.liveTick=null;priceEl.textContent="غير متاح";statusEl.textContent="البث غير متاح حالياً؛ لا يوجد سعر لحظي مؤكد.";};
+ setInterval(()=>{if(window.liveTick&&Date.now()-window.liveTick.receivedAt>15000){window.liveTick=null;priceEl.textContent="غير متاح";statusEl.textContent="انتهت صلاحية آخر tick؛ ننتظر سعراً جديداً."; }},1000);
 })();
 </script>
 <script>
