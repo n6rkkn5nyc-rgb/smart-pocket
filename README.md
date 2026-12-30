@@ -45,7 +45,7 @@ Arabic-first, mobile-friendly market analysis dashboard. Independent from Pocket
 - No verified live API key test is implied by the presence of the environment variable; successful signal requests confirm actual provider access.
 - External market data are not Pocket Option OTC quotes. OTC pricing may differ materially.
 - Backtests do not model broker spread, slippage, OTC price formation, payout changes, outages, or execution latency.
-- The out-of-sample segment is a historical holdout, not a guarantee or a substitute for forward demo testing.
+- The out-of-sample segment is a historical holdout, not a guarantee or a substitute for forward demo testing. The current 5,000 one-minute candle cap covers only a few days; the app marks the sample insufficient unless it spans at least 30 days and contains at least 30 out-of-sample trades.
 - Economic calendar is not connected to a live provider; news blackout is manual.
 - Browser notifications and automatic refresh work while the app is open. Reliable background push after closing the app requires VAPID credentials and persistent subscription storage, which are not configured.
 - Signal history, risk results, and news schedule are stored in browser localStorage and are not server-synced.
