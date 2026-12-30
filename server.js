@@ -186,11 +186,16 @@ function summarizeTrades(trades,payout){
  return {trades:trades.length,wins,losses,draws,winRate:decisive?+(wins/decisive*100).toFixed(2):null,netUnits:+net.toFixed(2),expectancy:trades.length?+(net/trades.length).toFixed(4):null,profitFactor:grossLoss?+(grossWin/grossLoss).toFixed(3):(grossWin?null:0),maxDrawdownUnits:+maxDrawdown.toFixed(2),maxConsecutiveLosses:maxLossStreak};
 }
 function bands(a,n=20){if(a.length<n)return null;const x=a.slice(-n),mean=x.reduce((s,v)=>s+v,0)/n,sd=Math.sqrt(x.reduce((s,v)=>s+(v-mean)**2,0)/n);return {middle:mean,upper:mean+2*sd,lower:mean-2*sd};}
-function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
+function analyze(symbol,h1,m15,m5,m1=null,requestedExpiry=0,historical=false){
  const H=h1.values.map(x=>x.close),Q=m15.values.map(x=>x.close),M=m5.values.map(x=>x.close);
  const e20h=ema(H,20),e50h=ema(H,50),e20q=ema(Q,20),e50q=ema(Q,50),e9=ema(M,9),e21=ema(M,21),e50=ema(M,50),e200=ema(M,200);
  const momentum=rsi(M),vol=atr(m5.values),m=macd(M),bb=bands(M),last=m5.values.at(-1),price=last.close;
  const range=Math.max(last.high-last.low,1e-12),body=Math.abs(last.close-last.open)/range,bull=last.close>last.open,bear=last.close<last.open,atrPct=vol/price;
+ const confirmBar=m1?.values?.at(-1),confirmRange=confirmBar?Math.max(confirmBar.high-confirmBar.low,1e-12):null,confirmBody=confirmBar?Math.abs(confirmBar.close-confirmBar.open)/confirmRange:0;
+ const confirmAgeMs=confirmBar?Math.max(0,Date.now()-(Date.parse(confirmBar.time)+60000)):Infinity;
+ const confirmFresh=Boolean(historical?confirmBar:(confirmBar&&confirmAgeMs<=120000));
+ const confirmCall=Boolean(confirmFresh&&confirmBar.close>confirmBar.open&&confirmBody>=0.35);
+ const confirmPut=Boolean(confirmFresh&&confirmBar.close<confirmBar.open&&confirmBody>=0.35);
  const enough=[e20h,e50h,e20q,e50q,e9,e21,e50,momentum,vol,m?.histogram,bb?.upper].every(Number.isFinite);
  const upH=e20h>e50h,upQ=e20q>e50q,downH=e20h<e50h,downQ=e20q<e50q;
  const volatilityOk=atrPct>=0.00002&&atrPct<=0.002,trendStrength=Math.abs((e20h-e50h)/price),trendOk=trendStrength>=0.00015;
@@ -198,8 +203,8 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const put=[downH,downQ,price<e21,price<e50,momentum<=48&&momentum>=32,bear&&body>=0.45,m?.histogram<0,volatilityOk,trendOk];
  const callScore=call.filter(Boolean).length,putScore=put.filter(Boolean).length;
  let signal="WAIT",reason="الشروط غير مكتملة أو متضاربة؛ لا توجد إشارة دخول.";
- if(enough&&upH&&upQ&&callScore>=7){signal="CALL";reason=`اتجاه H1 وM15 صاعد ومتوافق، مع تحقق ${callScore} من 9 شروط فنية؛ لا يعني ذلك ضمان الربح.`;}
- else if(enough&&downH&&downQ&&putScore>=7){signal="PUT";reason=`اتجاه H1 وM15 هابط ومتوافق، مع تحقق ${putScore} من 9 شروط فنية؛ لا يعني ذلك ضمان الربح.`;}
+ if(enough&&upH&&upQ&&callScore>=7&&confirmCall){signal="CALL";reason=`اتجاه H1 وM15 صاعد، وتحقق ${callScore} من 9 شروط فنية، مع تأكيد شمعة M1 صاعدة؛ لا يعني ذلك ضمان الربح.`;}
+ else if(enough&&downH&&downQ&&putScore>=7&&confirmPut){signal="PUT";reason=`اتجاه H1 وM15 هابط، وتحقق ${putScore} من 9 شروط فنية، مع تأكيد شمعة M1 هابطة؛ لا يعني ذلك ضمان الربح.`;}
  const alignedStack=signal==="CALL"?(e9>e21&&e21>e50&&e50>e200):signal==="PUT"?(e9<e21&&e21<e50&&e50<e200):false;
  const momentumQuality=signal==="CALL"?Math.max(0,1-Math.abs(momentum-60)/20):signal==="PUT"?Math.max(0,1-Math.abs(momentum-40)/20):0;
  const bodyQuality=Math.min(1,body/0.8);
@@ -221,10 +226,11 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const ageMs=Math.max(0,Date.now()-(Date.parse(last.time)+intervalMs("5min")));
  const freshness=ageMs<=180000?"fresh":ageMs<=900000?"delayed":"stale";
  if(!historical&&freshness!=="fresh"){signal="WAIT";reason=freshness==="delayed"?"بيانات الشموع متأخرة؛ تم إيقاف الإشارة حتى تصل بيانات حديثة.":"آخر شمعة مكتملة قديمة؛ تم إيقاف الإشارة لتجنب استخدام سعر غير حديث.";}
+ if(!historical&&!confirmFresh){signal="WAIT";reason="شمعة التأكيد على إطار الدقيقة قديمة أو غير متاحة؛ لا توجد توصية دخول.";}
  if(!historical&&[1,2].includes(Number(requestedExpiry))){signal="WAIT";reason="مدة 1 أو 2 دقيقة غير مدعومة حالياً بتحليل مستقل على إطار الدقيقة؛ تم تعطيل إشارة الدخول لهذه المدة.";}
  const marketRegime=atrPct>0.002?"high_volatility":trendStrength<0.00015?"sideways": "trending";
  const zonePad=vol*0.10;const zoneA=signal==="CALL"?e9-zonePad:signal==="PUT"?e21-zonePad:null;const zoneB=signal==="CALL"?e21+zonePad:signal==="PUT"?e9+zonePad:null;const entryZone=signal==="WAIT"?null:{low:+Math.min(zoneA,zoneB).toFixed(6),high:+Math.max(zoneA,zoneB).toFixed(6),basis:"EMA9/EMA21 pullback band ± 0.10 ATR",validated:false};
- return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":freshness==="delayed"?"DELAYED":"LIVE",reason,technicalScore:signal==="WAIT"?(freshness==="stale"?0:Math.round(Math.max(callScore,putScore)/9*100)):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,entryPrice:price,entryZone,entryCandleTime:last.time,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
+ return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":freshness==="delayed"?"DELAYED":"LIVE",reason,technicalScore:signal==="WAIT"?(freshness==="stale"?0:Math.round(Math.max(callScore,putScore)/9*100)):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,entryPrice:price,entryZone,entryCandleTime:last.time,confirmation1m:{fresh:confirmFresh,direction:confirmCall?"CALL":confirmPut?"PUT":"NONE",bodyRatio:+confirmBody.toFixed(3),candleTime:confirmBar?.time||null},priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
   feedAgeSeconds:Math.round(ageMs/1000),freshness,marketRegime,support:+support.toFixed(6),resistance:+resistance.toFixed(6),candlePatterns:{bullishEngulfing,bearishEngulfing,bodyRatio:+body.toFixed(3)},
   rsi:+momentum.toFixed(2),atr:+vol.toFixed(6),atrPercent:+(atrPct*100).toFixed(4),ema9:+e9.toFixed(6),ema21:+e21.toFixed(6),ema50:+e50.toFixed(6),ema200:e200===null?null:+e200.toFixed(6),
   ema20H1:+e20h.toFixed(6),ema50H1:+e50h.toFixed(6),ema20M15:+e20q.toFixed(6),ema50M15:+e50q.toFixed(6),
@@ -233,8 +239,8 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
   calculatedAt:now(),candleTime:last.time,otcWarning:"هذه بيانات السوق الخارجي وليست أسعار OTC الموثقة من Pocket Option."};
 }
 async function signalFor(symbol,expiry=0){
- const [h1,m15,m5]=await Promise.all([candles(symbol,"1h",220),candles(symbol,"15min",220),candles(symbol,"5min",220)]);
- return analyze(symbol,h1,m15,m5,expiry);
+ const [h1,m15,m5,m1]=await Promise.all([candles(symbol,"1h",220),candles(symbol,"15min",220),candles(symbol,"5min",220),candles(symbol,"1min",220)]);
+ return analyze(symbol,h1,m15,m5,m1,expiry);
 }
 app.get("/api/signal",async(req,res)=>{
  const symbol=String(req.query.symbol||"EUR/USD").toUpperCase(),expiry=Number(req.query.expiry)||0;
@@ -267,7 +273,7 @@ app.get("/api/backtest",async(req,res)=>{
  if(!EXPIRIES.includes(expiry)||!Number.isFinite(payout)||payout<=0||payout>1.5)return res.status(400).json({error:"تحقق من المدة ونسبة العائد."});
  try{
   const d=await candles(symbol,"1min",Math.min(5000,Math.max(1000,requested))),minute=d.values;
-  const m5=aggregateCandles(minute,5),m15=aggregateCandles(minute,15),h1=aggregateCandles(minute,60);
+  const m5=aggregateCandles(minute,5),m15=aggregateCandles(minute,15),h1=aggregateCandles(minute,60),m1=minute;
   if(m5.length<230||m15.length<55||h1.length<52)throw new Error("التاريخ المتاح لا يكفي لاختبار متعدد الأطر؛ نحتاج فترة تاريخية أطول.");
   const splitTime=Date.parse(minute[Math.floor(minute.length*0.7)].time),all=[];
   let nextAllowed=0;
@@ -276,7 +282,7 @@ app.get("/api/backtest",async(req,res)=>{
    if(signalEnd<nextAllowed)continue;
    const h=h1.filter(x=>x.endTime<=signalEnd),q=m15.filter(x=>x.endTime<=signalEnd),m=m5.slice(0,j+1);
    if(h.length<50||q.length<50)continue;
-   const dSignal=analyze(symbol,{values:h},{values:q},{values:m},0,true);
+   const m1History=m1.filter(x=>Date.parse(x.time)+60000<=signalEnd);\n   const dSignal=analyze(symbol,{values:h},{values:q},{values:m},{values:m1History},0,true);
    if(dSignal.signal==="WAIT")continue;
    const entryIndex=minute.findIndex(x=>Date.parse(x.time)===signalEnd);
    if(entryIndex<0||entryIndex+expiry>minute.length)continue;
