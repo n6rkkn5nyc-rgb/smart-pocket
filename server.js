@@ -42,7 +42,7 @@ async function candles(symbol, interval, outputsize=180) {
   if(pending.has(key)) return pending.get(key);
   const task=(async()=>{
     const u=new URL("https://api.twelvedata.com/time_series");
-    for(const [k,v] of Object.entries({symbol,interval,outputsize:String(outputsize),apikey:API_KEY}))u.searchParams.set(k,v);
+    for(const [k,v] of Object.entries({symbol,interval,outputsize:String(outputsize),timezone:"UTC",apikey:API_KEY}))u.searchParams.set(k,v);
     const response=await fetch(u,{signal:AbortSignal.timeout(15000)});
     const data=await response.json();
     if(!response.ok || data.status==="error" || !Array.isArray(data.values)) throw new Error(data.message||"مزود البيانات لم يرجع شموعاً صالحة.");
@@ -65,6 +65,26 @@ function ema(a,n){if(a.length<n)return null;const k=2/(n+1);let v=a.slice(0,n).r
 function rsi(a,n=14){if(a.length<n+1)return null;let g=0,l=0;for(let i=a.length-n;i<a.length;i++){const d=a[i]-a[i-1];if(d>0)g+=d;else l-=d;}if(l===0)return 100;return 100-100/(1+(g/n)/(l/n));}
 function atr(c,n=14){if(c.length<n+1)return null;const tr=[];for(let i=c.length-n;i<c.length;i++){const p=c[i-1].close,x=c[i];tr.push(Math.max(x.high-x.low,Math.abs(x.high-p),Math.abs(x.low-p)));}return tr.reduce((s,x)=>s+x,0)/n;}
 function macd(a){const fast=ema(a,12),slow=ema(a,26);if(fast===null||slow===null)return null;const line=fast-slow,series=[];for(let i=26;i<=a.length;i++){const f=ema(a.slice(0,i),12),s=ema(a.slice(0,i),26);if(f!==null&&s!==null)series.push(f-s);}const signal=ema(series,9);return signal===null?{line,histogram:null,signal:null}:{line,signal,histogram:line-signal};}
+function aggregateCandles(minuteCandles,minutes){
+ const width=minutes*60000,groups=new Map();
+ for(const x of minuteCandles){
+  const t=Date.parse(x.time);if(!Number.isFinite(t))continue;
+  const start=Math.floor(t/width)*width;
+  let g=groups.get(start);
+  if(!g){g={time:new Date(start).toISOString(),startTime:start,endTime:start+width,open:x.open,high:x.high,low:x.low,close:x.close};groups.set(start,g);}
+  else{g.high=Math.max(g.high,x.high);g.low=Math.min(g.low,x.low);g.close=x.close;}
+ }
+ const lastTime=Date.parse(minuteCandles.at(-1)?.time||"");
+ const completeThrough=Number.isFinite(lastTime)?lastTime+60000:0;
+ return [...groups.values()].filter(x=>x.endTime<=completeThrough).sort((a,b)=>a.startTime-b.startTime);
+}
+function summarizeTrades(trades,payout){
+ const wins=trades.filter(x=>x.result==="WIN").length,losses=trades.filter(x=>x.result==="LOSS").length,draws=trades.filter(x=>x.result==="DRAW").length;
+ const decisive=wins+losses,net=wins*payout-losses,grossWin=wins*payout,grossLoss=losses;
+ let equity=0,peak=0,maxDrawdown=0,streak=0,maxLossStreak=0;
+ for(const t of trades){equity+=t.result==="WIN"?payout:t.result==="LOSS"?-1:0;peak=Math.max(peak,equity);maxDrawdown=Math.max(maxDrawdown,peak-equity);streak=t.result==="LOSS"?streak+1:0;maxLossStreak=Math.max(maxLossStreak,streak);}
+ return {trades:trades.length,wins,losses,draws,winRate:decisive?+(wins/decisive*100).toFixed(2):null,netUnits:+net.toFixed(2),expectancy:trades.length?+(net/trades.length).toFixed(4):null,profitFactor:grossLoss?+(grossWin/grossLoss).toFixed(3):(grossWin?null:0),maxDrawdownUnits:+maxDrawdown.toFixed(2),maxConsecutiveLosses:maxLossStreak};
+}
 function bands(a,n=20){if(a.length<n)return null;const x=a.slice(-n),mean=x.reduce((s,v)=>s+v,0)/n,sd=Math.sqrt(x.reduce((s,v)=>s+(v-mean)**2,0)/n);return {middle:mean,upper:mean+2*sd,lower:mean-2*sd};}
 function analyze(symbol,h1,m15,m5,requestedExpiry=0){
  const H=h1.values.map(x=>x.close),Q=m15.values.map(x=>x.close),M=m5.values.map(x=>x.close);
@@ -129,26 +149,32 @@ app.get("/api/scan",async(req,res)=>{
 });
 // Historical simulation: signal uses data through candle i only; entry is next candle open, exit after expiry bars.
 app.get("/api/backtest",async(req,res)=>{
- const symbol=String(req.query.symbol||"EUR/USD").toUpperCase(),expiry=Number(req.query.expiry)||5,payout=Number(req.query.payout??0.8),requested=Number(req.query.outputsize)||3000;
+ const symbol=String(req.query.symbol||"EUR/USD").toUpperCase(),expiry=Number(req.query.expiry)||5,payout=Number(req.query.payout??0.8),requested=Number(req.query.outputsize)||5000;
  if(!ASSETS.includes(symbol))return res.status(400).json({error:"الأصل غير مدعوم."});
  if(!EXPIRIES.includes(expiry)||!Number.isFinite(payout)||payout<=0||payout>1.5)return res.status(400).json({error:"تحقق من المدة ونسبة العائد."});
  try{
-  const d=await candles(symbol,"1min",Math.min(5000,Math.max(500,requested))),c=d.values,closes=c.map(x=>x.close),trades=[];
-  const warmup=220,step=expiry;
-  for(let i=warmup;i<c.length-step-1;i++){
-   const hist=c.slice(0,i+1),a=hist.map(x=>x.close),r=rsi(a),e9=ema(a,9),e21=ema(a,21),e50=ema(a,50),e200=ema(a,200),m=macd(a),v=atr(hist),b=bands(a);
-   if(![r,e9,e21,e50,e200,m?.histogram,v,b?.upper].every(Number.isFinite))continue;
-   const last=hist.at(-1),range=Math.max(last.high-last.low,1e-12),body=Math.abs(last.close-last.open)/range,atrPct=v/last.close;
-   const trendUp=e50>e200&&e9>e21,trendDown=e50<e200&&e9<e21;
-   const call=trendUp&&last.close>e21&&r>=52&&r<=68&&last.close>last.open&&body>=0.45&&m.histogram>0&&atrPct>=0.00002&&atrPct<=0.002;
-   const put=trendDown&&last.close<e21&&r<=48&&r>=32&&last.close<last.open&&body>=0.45&&m.histogram<0&&atrPct>=0.00002&&atrPct<=0.002;
-   if(!call&&!put)continue;
-   const entry=c[i+1].open,exit=c[i+step].close,direction=call?"CALL":"PUT",win=call?exit>entry:exit<entry;
-   trades.push({signalTime:last.time,entryTime:c[i+1].time,exitTime:c[i+step].time,direction,entry:+entry.toFixed(6),exit:+exit.toFixed(6),result:exit===entry?"DRAW":win?"WIN":"LOSS"});
-   i+=step-1;
+  const d=await candles(symbol,"1min",Math.min(5000,Math.max(1000,requested))),minute=d.values;
+  const m5=aggregateCandles(minute,5),m15=aggregateCandles(minute,15),h1=aggregateCandles(minute,60);
+  if(m5.length<230||m15.length<55||h1.length<52)throw new Error("التاريخ المتاح لا يكفي لاختبار متعدد الأطر؛ نحتاج فترة تاريخية أطول.");
+  const splitTime=Date.parse(minute[Math.floor(minute.length*0.7)].time),all=[];
+  let nextAllowed=0;
+  for(let j=220;j<m5.length-1;j++){
+   const sigBar=m5[j],signalEnd=sigBar.endTime;
+   if(signalEnd<nextAllowed)continue;
+   const h=h1.filter(x=>x.endTime<=signalEnd),q=m15.filter(x=>x.endTime<=signalEnd),m=m5.slice(0,j+1);
+   if(h.length<50||q.length<50)continue;
+   const dSignal=analyze(symbol,{values:h},{values:q},{values:m});
+   if(dSignal.signal==="WAIT")continue;
+   const entryIndex=minute.findIndex(x=>Date.parse(x.time)>=signalEnd);
+   if(entryIndex<0||entryIndex+expiry>minute.length)continue;
+   const entry=minute[entryIndex].open,exitBar=minute[entryIndex+expiry-1],exit=exitBar.close;
+   const win=dSignal.signal==="CALL"?exit>entry:exit<entry;
+   const result=exit===entry?"DRAW":win?"WIN":"LOSS";
+   all.push({signalTime:sigBar.time,entryTime:minute[entryIndex].time,exitTime:exitBar.time,direction:dSignal.signal,entry:+entry.toFixed(6),exit:+exit.toFixed(6),result,period:Date.parse(sigBar.time)<splitTime?"development":"out_of_sample"});
+   nextAllowed=Date.parse(exitBar.time)+60000;
   }
-  const wins=trades.filter(x=>x.result==="WIN").length,losses=trades.filter(x=>x.result==="LOSS").length,draws=trades.filter(x=>x.result==="DRAW").length,decisive=wins+losses,net=wins*payout-losses;
-  res.json({symbol,provider:d.provider,mode:"historical_simulation_not_live",interval:"1min",expiryMinutes:expiry,payoutAssumption:payout,sourceFetchedAt:d.fetchedAt,firstCandle:c[0].time,lastCandle:c.at(-1).time,candles:c.length,trades:trades.length,wins,losses,draws,winRate:decisive?+(wins/decisive*100).toFixed(2):null,netUnits:+net.toFixed(2),returnOnRiskPercent:+(net/Math.max(1,trades.length)*100).toFixed(2),methodology:"No look-ahead: features use candles up to signal candle; entry is next candle open; exit is expiry candle close. One open position at a time; payout is an assumption, not broker-verified.",limitations:["لا توجد تكاليف انزلاق أو اختلاف OTC.","هذه عينة تاريخية واحدة وليست اختباراً خارج العينة أو ضماناً للمستقبل.","الشموع الدقيقة قد لا تطابق تنفيذ الوسيط."],sample:trades.slice(-100)});
+  const development=all.filter(x=>x.period==="development"),outOfSample=all.filter(x=>x.period==="out_of_sample");
+  res.json({symbol,provider:d.provider,mode:"historical_multi_timeframe_simulation",intervals:["H1","M15","M5"],executionResolution:"1min",expiryMinutes:expiry,payoutAssumption:payout,sourceFetchedAt:d.fetchedAt,firstCandle:minute[0].time,lastCandle:minute.at(-1).time,candles:minute.length,split:{developmentPercent:70,outOfSamplePercent:30,splitTime:new Date(splitTime).toISOString()},total:summarizeTrades(all,payout),development:summarizeTrades(development,payout),outOfSample:summarizeTrades(outOfSample,payout),methodology:"The same H1/M15/M5 signal rules are replayed chronologically. Indicators use only fully closed candles available at signal time. Entry is the next one-minute candle open; exit is the close after the selected number of minutes. Only one position is open at a time. The final 30% is reported separately and is not used to tune parameters.",limitations:["لا تشمل النتائج فروق الأسعار أو الانزلاق أو انقطاع البيانات.","نسبة العائد افتراض يدوي وليست نسبة موثقة من الوسيط.","بيانات السوق الخارجي لا تحاكي أسعار OTC الخاصة بالوسيط.","الاختبار التاريخي لا يثبت الأداء المستقبلي؛ يلزم اختبار تجريبي مستقبلي."],sample:all.slice(-100)});
  }catch(e){res.status(503).json({error:e.message,mode:"unavailable"});}
 });
 app.get("/api/history",async(req,res)=>{
