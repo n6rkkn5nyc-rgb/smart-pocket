@@ -73,7 +73,7 @@ $("clear").onclick=()=>{if(confirm("مسح سجل الإشارات؟")){localSto
 $("notify").onclick=async()=>{if(!("Notification"in window)){alert("المتصفح لا يدعم التنبيهات.");return;}const p=await Notification.requestPermission();if(p==="granted"){reg=await navigator.serviceWorker?.register("/sw.js").catch(()=>null);$("notify").textContent="تم تفعيل التنبيه";}else $("status").textContent="لم يتم السماح بالتنبيهات.";};
 if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").then(x=>reg=x).catch(()=>{});
 const savedRiskSettings=JSON.parse(localStorage.getItem("sp-risk-settings")||"null");if(savedRiskSettings){$("risklimit").value=savedRiskSettings.limit||3;$("riskstreak").value=savedRiskSettings.streak||3;$("riskpayout").value=savedRiskSettings.payout||0.8;}
-const savedNews=getNews();if(savedNews){$("newstitle").value=savedNews.title||"";$("newstime").value=savedNews.at?new Date(savedNews.at).toISOString().slice(0,16):"";$("newsbuffer").value=savedNews.buffer||30;}
+const savedNews=getNews();if(savedNews){$("newstitle").value=savedNews.title||"";if(savedNews.at){const localEventTime=new Date(new Date(savedNews.at).getTime()-new Date(savedNews.at).getTimezoneOffset()*60000);$("newstime").value=localEventTime.toISOString().slice(0,16);}$("newsbuffer").value=savedNews.buffer||30;}
 drawHistory();drawRisk();drawNews();load(true);
 $("scan").click();scanDisplayTimer=setInterval(()=>{if(document.visibilityState==="visible"&&!$("scan").disabled)$("scan").click();},60000);
 </script></body></html>
