@@ -43,7 +43,7 @@ window.liveTick=null;
  const stream=new EventSource("/api/ticks");
  stream.addEventListener("status",e=>{
   let d={};try{d=JSON.parse(e.data)}catch{}
-  const labels={connecting:"جارٍ الاتصال ببث EUR/USD...",subscribing:"تم الاتصال؛ جارٍ الاشتراك في EUR/USD...",subscribed:"تم الاشتراك؛ بانتظار أول تحديث سعر...",live:"البث المباشر يعمل",disconnected:"انقطع البث؛ جارٍ إعادة الاتصال...",connection_error:"تعذر الاتصال بمزود السعر؛ ستتم إعادة المحاولة",subscription_error:"لم يقبل مزود البيانات اشتراك EUR/USD",missing_api_key:"مفتاح مزود البيانات غير مضبوط"};
+  const labels={connecting:"جارٍ الاتصال ببث EUR/USD...",subscribing:"تم الاتصال؛ جارٍ الاشتراك في EUR/USD...",subscribed:"تم الاشتراك؛ بانتظار أول تحديث سعر...",live:"البث المباشر يعمل",disconnected:"انقطع البث؛ جارٍ إعادة الاتصال...",connection_error:"تعذر الاتصال بمزود السعر؛ ستتم إعادة المحاولة",subscription_error:"لم يقبل مزود البيانات اشتراك EUR/USD",stale_tick:"مزود البيانات أرسل سعراً متأخراً؛ تم رفضه ولا توجد إشارة دخول",missing_api_key:"مفتاح مزود البيانات غير مضبوط"};
   statusEl.textContent=labels[d.status]||("حالة البث: "+(d.status||"غير معروفة"));
  });
  stream.addEventListener("price",e=>{
