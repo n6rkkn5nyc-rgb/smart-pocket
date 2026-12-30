@@ -39,7 +39,7 @@ app.get("/api/health", (_req,res) => res.json({
   ok:true, version:"2.1.0", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
   providerStatus:API_KEY?"configured_not_verified_until_market_request":"missing_key",
   mode:API_KEY?"configured_unverified":"unavailable",
-  scanner:{mode:"one_asset_per_minute",lastAsset:scanState.lastSymbol,lastUpdatedAt:scanState.updatedAt},
+  scanner:{mode:"EUR_USD_only_every_five_minutes",lastAsset:scanState.lastSymbol,lastUpdatedAt:scanState.updatedAt},
   assets:ASSETS, supportedExpiries:EXPIRIES, updatedAt:now(),
   disclaimer:"External market feed; not Pocket Option OTC quotes."
 }));
@@ -51,7 +51,7 @@ async function candles(symbol, interval, outputsize=180) {
   if (!INTERVALS.has(interval)) throw new Error("الإطار الزمني غير مدعوم.");
   const key=[symbol,interval,outputsize].join(":");
   const old=cache.get(key);
-  if(old && Date.now()-old.at<30000) return {...old.data,cacheHit:true};
+  if(old && Date.now()-old.at<90000) return {...old.data,cacheHit:true};
   if(pending.has(key)) return pending.get(key);
   const task=(async()=>{
     const u=new URL("https://api.twelvedata.com/time_series");
@@ -179,10 +179,10 @@ app.get("/api/signal",async(req,res)=>{
 async function scanNextAsset(){
  if(scanBusy||!API_KEY)return;
  scanBusy=true;
- const symbol=ASSETS[scanCursor];
+ const symbol="EUR/USD";
  try{scanState.results[symbol]=await signalFor(symbol);scanState.results[symbol].scanStatus="scanned";console.log("Background scan",symbol,scanState.results[symbol].signal,scanState.results[symbol].freshness||"unknown");}
  catch(e){scanState.results[symbol]={symbol,signal:"WAIT",technicalScore:0,error:e.message,mode:"unavailable",scanStatus:"error",calculatedAt:now()};console.warn("Background scan unavailable",symbol);}
- scanState.lastSymbol=symbol;scanState.updatedAt=now();scanCursor=(scanCursor+1)%ASSETS.length;
+ scanState.lastSymbol=symbol;scanState.updatedAt=now();scanCursor=0;
  scanState.nextScanAt=new Date(Date.now()+60000).toISOString();
  scanBusy=false;
 }
@@ -190,7 +190,7 @@ app.get("/api/scan",(_req,res)=>{
  const results=ASSETS.map(symbol=>scanState.results[symbol]||{symbol,signal:"WAIT",technicalScore:0,scanStatus:API_KEY?"pending":"unavailable"});
  const ranked=results.filter(x=>x.signal!=="WAIT"&&x.freshness==="fresh").sort((a,b)=>b.technicalScore-a.technicalScore);
  const scanned=results.filter(x=>x.scanStatus==="scanned"||x.scanStatus==="error").length;
- res.json({scanned,totalAssets:ASSETS.length,completeUniverse:scanned===ASSETS.length,results,bestOpportunity:ranked[0]||null,updatedAt:scanState.updatedAt,lastSymbol:scanState.lastSymbol,nextScanAt:scanState.nextScanAt,scanIntervalSeconds:60,mode:"rotating_background_one_asset_per_minute",note:"يتم فحص أصل واحد كل دقيقة لتقليل استهلاك حصة مزود البيانات. قد يتوقف الفحص أثناء نوم الخدمة المجانية؛ لا تُعد النتائج المعلقة فرصاً."});
+ res.json({scanned,totalAssets:ASSETS.length,completeUniverse:scanned===ASSETS.length,results,bestOpportunity:ranked[0]||null,updatedAt:scanState.updatedAt,lastSymbol:scanState.lastSymbol,nextScanAt:scanState.nextScanAt,scanIntervalSeconds:300,mode:"EUR_USD_background_scan_every_five_minutes",note:"يتم فحص أصل واحد كل دقيقة لتقليل استهلاك حصة مزود البيانات. قد يتوقف الفحص أثناء نوم الخدمة المجانية؛ لا تُعد النتائج المعلقة فرصاً."});
 });
 // Historical simulation: signal uses data through candle i only; entry is next candle open, exit after expiry bars.
 app.get("/api/backtest",async(req,res)=>{
@@ -231,6 +231,6 @@ app.get("/api/history",async(req,res)=>{
 });
 app.listen(PORT,()=>{
  console.log("SMART POCKET listening on "+PORT);
- const first=setTimeout(()=>scanNextAsset().catch(e=>console.error("Initial scan:",e.message)),5000);first.unref?.();
- const timer=setInterval(()=>scanNextAsset().catch(e=>console.error("Background scan:",e.message)),60000);timer.unref?.();
+ const first=setTimeout(()=>scanNextAsset().catch(e=>console.error("Initial scan:",e.message)),30000);first.unref?.();
+ const timer=setInterval(()=>scanNextAsset().catch(e=>console.error("Background scan:",e.message)),300000);timer.unref?.();
 });
