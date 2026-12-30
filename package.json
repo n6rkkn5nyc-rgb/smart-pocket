@@ -1,8 +1,8 @@
 {
   "name": "smart-pocket",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
-  "description": "Arabic multi-asset technical analysis, quota-aware background scan, risk guard and out-of-sample historical simulation",
+  "description": "Arabic EUR/USD technical analysis with optional live price streaming",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -11,6 +11,7 @@
     "node": ">=18.17"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "ws": "^8.18.3"
   }
 }
