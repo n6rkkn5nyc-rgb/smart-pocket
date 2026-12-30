@@ -75,5 +75,5 @@ if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").then(x
 const savedRiskSettings=JSON.parse(localStorage.getItem("sp-risk-settings")||"null");if(savedRiskSettings){$("risklimit").value=savedRiskSettings.limit||3;$("riskstreak").value=savedRiskSettings.streak||3;$("riskpayout").value=savedRiskSettings.payout||0.8;}
 const savedNews=getNews();if(savedNews){$("newstitle").value=savedNews.title||"";if(savedNews.at){const localEventTime=new Date(new Date(savedNews.at).getTime()-new Date(savedNews.at).getTimezoneOffset()*60000);$("newstime").value=localEventTime.toISOString().slice(0,16);}$("newsbuffer").value=savedNews.buffer||30;}
 drawHistory();drawRisk();drawNews();load(true);
-$("scan").click();scanDisplayTimer=setInterval(()=>{if(document.visibilityState==="visible"&&!$("scan").disabled)$("scan").click();},60000);
+$("scan").click();scanDisplayTimer=setInterval(()=>{if(document.visibilityState==="visible"&&!$("scan").disabled)$("scan").click();},90000);
 </script></body></html>
