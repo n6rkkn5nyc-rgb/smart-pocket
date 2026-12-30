@@ -96,7 +96,7 @@ function summarizeTrades(trades,payout){
  return {trades:trades.length,wins,losses,draws,winRate:decisive?+(wins/decisive*100).toFixed(2):null,netUnits:+net.toFixed(2),expectancy:trades.length?+(net/trades.length).toFixed(4):null,profitFactor:grossLoss?+(grossWin/grossLoss).toFixed(3):(grossWin?null:0),maxDrawdownUnits:+maxDrawdown.toFixed(2),maxConsecutiveLosses:maxLossStreak};
 }
 function bands(a,n=20){if(a.length<n)return null;const x=a.slice(-n),mean=x.reduce((s,v)=>s+v,0)/n,sd=Math.sqrt(x.reduce((s,v)=>s+(v-mean)**2,0)/n);return {middle:mean,upper:mean+2*sd,lower:mean-2*sd};}
-function analyze(symbol,h1,m15,m5,requestedExpiry=0){
+function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const H=h1.values.map(x=>x.close),Q=m15.values.map(x=>x.close),M=m5.values.map(x=>x.close);
  const e20h=ema(H,20),e50h=ema(H,50),e20q=ema(Q,20),e50q=ema(Q,50),e9=ema(M,9),e21=ema(M,21),e50=ema(M,50),e200=ema(M,200);
  const momentum=rsi(M),vol=atr(m5.values),m=macd(M),bb=bands(M),last=m5.values.at(-1),price=last.close;
@@ -131,7 +131,7 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0){
  const bearishEngulfing=Boolean(previous&&last.close<last.open&&previous.close>previous.open&&last.open>=previous.close&&last.close<=previous.open);
  const ageMs=Math.max(0,Date.now()-(Date.parse(last.time)+intervalMs("5min")));
  const freshness=ageMs<=180000?"fresh":ageMs<=900000?"delayed":"stale";
- if(freshness==="stale"){signal="WAIT";reason="آخر شمعة مكتملة قديمة؛ تم إيقاف الإشارة لتجنب استخدام سعر غير حديث.";}
+ if(!historical&&freshness==="stale"){signal="WAIT";reason="آخر شمعة مكتملة قديمة؛ تم إيقاف الإشارة لتجنب استخدام سعر غير حديث.";}
  const marketRegime=atrPct>0.002?"high_volatility":trendStrength<0.00015?"sideways": "trending";
  return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":"LIVE",reason,technicalScore:signal==="WAIT"?Math.max(callScore,putScore):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
   feedAgeSeconds:Math.round(ageMs/1000),freshness,marketRegime,support:+support.toFixed(6),resistance:+resistance.toFixed(6),candlePatterns:{bullishEngulfing,bearishEngulfing,bodyRatio:+body.toFixed(3)},
@@ -182,7 +182,7 @@ app.get("/api/backtest",async(req,res)=>{
    if(signalEnd<nextAllowed)continue;
    const h=h1.filter(x=>x.endTime<=signalEnd),q=m15.filter(x=>x.endTime<=signalEnd),m=m5.slice(0,j+1);
    if(h.length<50||q.length<50)continue;
-   const dSignal=analyze(symbol,{values:h},{values:q},{values:m});
+   const dSignal=analyze(symbol,{values:h},{values:q},{values:m},0,true);
    if(dSignal.signal==="WAIT")continue;
    const entryIndex=minute.findIndex(x=>Date.parse(x.time)>=signalEnd);
    if(entryIndex<0||entryIndex+expiry>minute.length)continue;
