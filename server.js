@@ -37,7 +37,7 @@ const now = () => new Date().toISOString();
 const intervalMs = i => ({ "1min":60000,"5min":300000,"15min":900000,"1h":3600000,"4h":14400000,"1day":86400000 }[i] || 300000);
 
 app.get("/api/health", (_req,res) => res.json({
-  ok:true, version:"2.1.0", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
+  ok:true, version:"2.2.0", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
   providerStatus:API_KEY?"configured_not_verified_until_market_request":"missing_key",
   mode:API_KEY?"configured_unverified":"unavailable",
   scanner:{mode:"EUR_USD_only_every_five_minutes",lastAsset:scanState.lastSymbol,lastUpdatedAt:scanState.updatedAt},
@@ -244,7 +244,7 @@ app.get("/api/history",async(req,res)=>{
  catch(e){res.status(503).json({error:e.message,mode:"unavailable"});}
 });
 
-let liveSocket=null,liveTick=null,liveStreamStatus="disconnected",liveClients=new Set(),liveHeartbeat=null,liveReconnect=null,liveRetryMs=5000;
+let liveSocket=null,liveTick=null,liveStreamStatus="disconnected",liveClients=new Set(),liveHeartbeat=null,liveReconnect=null,liveRetryMs=5000,liveFirstTickLogged=false;
 function publishLiveEvent(event,payload){
   const line="event: "+event+"\ndata: "+JSON.stringify(payload)+"\n\n";
   for(const client of liveClients){try{client.write(line);}catch{liveClients.delete(client);}}
@@ -272,6 +272,7 @@ function connectLivePriceStream(){
       console.log("Twelve Data subscription",liveStreamStatus);
     }else if(msg.event==="price"&&msg.symbol==="EUR/USD"&&Number.isFinite(Number(msg.price))&&Number.isFinite(Number(msg.timestamp))){
       liveTick={symbol:"EUR/USD",price:Number(msg.price),timestamp:Number(msg.timestamp),receivedAt:Date.now(),provider:"Twelve Data",type:msg.type||"Forex"};
+      if(!liveFirstTickLogged){liveFirstTickLogged=true;console.log("First live EUR/USD tick received",liveTick.price,new Date(liveTick.timestamp*1000).toISOString());}
       liveStreamStatus="live";publishLiveEvent("price",liveTick);
     }else if(msg.event==="status"){
       publishLiveEvent("status",{status:msg.status||"provider_status",message:msg.message||""});
