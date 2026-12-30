@@ -10,7 +10,7 @@ app.use((req,res,next)=>{
  res.setHeader("X-Frame-Options","DENY");
  res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");
  res.setHeader("Permissions-Policy","camera=(), microphone=(), geolocation=()");
- if(req.path.startsWith("/api/"))res.setHeader("Cache-Control","no-store");
+ if(req.path.startsWith("/api/") || req.path==="/" || req.path==="/index.html" || req.path==="/sw.js" || req.path==="/manifest.json")res.setHeader("Cache-Control","no-store, max-age=0, must-revalidate");
  next();
 });
 app.use(express.static(path.join(__dirname, "public"),{etag:true,maxAge:"5m"}));
