@@ -55,7 +55,7 @@ app.get("/api/ticks", (req,res) => {
   liveClients.add(res);
   res.write("event: status\ndata: "+JSON.stringify({status:liveStreamStatus})+"\n\n");
   if(liveTick)res.write("event: price\ndata: "+JSON.stringify(liveTick)+"\n\n");
-  const keepAlive=setInterval(()=>{try{res.write(": keepalive\\n\\n");}catch{}},20000);
+  const keepAlive=setInterval(()=>{try{res.write(": keepalive\n\n");}catch{}},20000);
   req.on("close",()=>{clearInterval(keepAlive);liveClients.delete(res);});
 });
 
@@ -246,7 +246,7 @@ app.get("/api/history",async(req,res)=>{
 
 let liveSocket=null,liveTick=null,liveStreamStatus="disconnected",liveClients=new Set(),liveHeartbeat=null,liveReconnect=null,liveRetryMs=5000;
 function publishLiveEvent(event,payload){
-  const line="event: "+event+"\\ndata: "+JSON.stringify(payload)+"\\n\\n";
+  const line="event: "+event+"\ndata: "+JSON.stringify(payload)+"\n\n";
   for(const client of liveClients){try{client.write(line);}catch{liveClients.delete(client);}}
 }
 function connectLivePriceStream(){
