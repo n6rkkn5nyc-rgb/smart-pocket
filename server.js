@@ -134,7 +134,7 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const freshness=ageMs<=180000?"fresh":ageMs<=900000?"delayed":"stale";
  if(!historical&&freshness==="stale"){signal="WAIT";reason="آخر شمعة مكتملة قديمة؛ تم إيقاف الإشارة لتجنب استخدام سعر غير حديث.";}
  const marketRegime=atrPct>0.002?"high_volatility":trendStrength<0.00015?"sideways": "trending";
- return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":"LIVE",reason,technicalScore:signal==="WAIT"?Math.max(callScore,putScore):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
+ return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":"LIVE",reason,technicalScore:signal==="WAIT"?(freshness==="stale"?0:Math.round(Math.max(callScore,putScore)/8*100)):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
   feedAgeSeconds:Math.round(ageMs/1000),freshness,marketRegime,support:+support.toFixed(6),resistance:+resistance.toFixed(6),candlePatterns:{bullishEngulfing,bearishEngulfing,bodyRatio:+body.toFixed(3)},
   rsi:+momentum.toFixed(2),atr:+vol.toFixed(6),atrPercent:+(atrPct*100).toFixed(4),ema9:+e9.toFixed(6),ema21:+e21.toFixed(6),ema50:+e50.toFixed(6),ema200:e200===null?null:+e200.toFixed(6),
   ema20H1:+e20h.toFixed(6),ema50H1:+e50h.toFixed(6),ema20M15:+e20q.toFixed(6),ema50M15:+e50q.toFixed(6),
