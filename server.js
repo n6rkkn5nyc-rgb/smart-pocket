@@ -38,7 +38,7 @@ const hasFreshLiveTick = () => Boolean(liveTick && Date.now()-liveTick.receivedA
 const intervalMs = i => ({ "1min":60000,"5min":300000,"15min":900000,"1h":3600000,"4h":14400000,"1day":86400000 }[i] || 300000);
 
 app.get("/api/health", (_req,res) => res.json({
-  ok:true, version:"2.2.4", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
+  ok:true, version:"2.2.5", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
   providerStatus:!API_KEY?"missing_key":(liveStreamStatus==="live"&&hasFreshLiveTick()?"live":liveStreamStatus),
   liveStreamStatus, liveTickFresh:hasFreshLiveTick(), liveTickCount,
   liveTickAgeSeconds:liveTick?Math.max(0,Math.floor((Date.now()-liveTick.receivedAt)/1000)):null,
@@ -50,7 +50,7 @@ app.get("/api/health", (_req,res) => res.json({
   disclaimer:"External market feed; not Pocket Option OTC quotes."
 }));
 app.get("/api/assets", (_req,res) => res.json({assets:ASSETS,notice:"هذه أصول السوق العادي؛ لا تمثل أسعار OTC الخاصة بالوسيط."}));
-app.get("/api/tick",(_req,res)=>{const ageSeconds=liveTick?Math.max(0,Math.floor((Date.now()-liveTick.receivedAt)/1000)):null;const providerAgeSeconds=liveTick?Math.floor((Date.now()-liveTick.timestamp*1000)/1000):null;const isFresh=Boolean(liveTick&&ageSeconds<=15&&providerAgeSeconds>=-5&&providerAgeSeconds<=15);res.json({symbol:"EUR/USD",tick:isFresh?liveTick:null,streamStatus:liveStreamStatus,ageSeconds,providerAgeSeconds,isFresh,lastTickAt:liveTick?new Date(liveTick.timestamp*1000).toISOString():null,provider:"Twelve Data",note:"External forex feed; not Pocket Option OTC. Both receipt age and provider timestamp must be within 15 seconds."});});
+app.get("/api/tick",(_req,res)=>{const ageSeconds=liveTick?Math.max(0,Math.floor((Date.now()-liveTick.receivedAt)/1000)):null;const providerAgeSeconds=liveTick?Math.floor((Date.now()-liveTick.timestamp*1000)/1000):null;const isFresh=Boolean(liveTick&&ageSeconds<=15&&providerAgeSeconds>=-5&&providerAgeSeconds<=15);const delayedAgeSeconds=lastObservedTick?Math.floor((Date.now()-lastObservedTick.timestamp*1000)/1000):null;const delayedTick=lastObservedTick&&delayedAgeSeconds>=15&&delayedAgeSeconds<=600?lastObservedTick:null;res.json({symbol:"EUR/USD",tick:isFresh?liveTick:null,delayedTick,delayedAgeSeconds,streamStatus:liveStreamStatus,ageSeconds,providerAgeSeconds,isFresh,lastTickAt:liveTick?new Date(liveTick.timestamp*1000).toISOString():null,provider:"Twelve Data",note:"External forex feed; not Pocket Option OTC. Both receipt age and provider timestamp must be within 15 seconds."});});
 app.get("/api/ticks", (req,res) => {
   res.setHeader("Content-Type","text/event-stream");
   res.setHeader("Cache-Control","no-cache, no-transform");
@@ -250,7 +250,7 @@ app.get("/api/history",async(req,res)=>{
  catch(e){res.status(503).json({error:e.message,mode:"unavailable"});}
 });
 
-let liveSocket=null,liveTick=null,liveStreamStatus="disconnected",liveClients=new Set(),liveHeartbeat=null,liveReconnect=null,liveRetryMs=5000,liveFirstTickLogged=false,liveTickCount=0,lastLiveError=null;
+let liveSocket=null,liveTick=null,lastObservedTick=null,liveStreamStatus="disconnected",liveClients=new Set(),liveHeartbeat=null,liveReconnect=null,liveRetryMs=5000,liveFirstTickLogged=false,liveTickCount=0,lastLiveError=null;
 function publishLiveEvent(event,payload){
   const line="event: "+event+"\ndata: "+JSON.stringify(payload)+"\n\n";
   for(const client of liveClients){try{client.write(line);}catch{liveClients.delete(client);}}
