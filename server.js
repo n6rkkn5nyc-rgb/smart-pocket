@@ -8,8 +8,19 @@ app.use(express.static(path.join(__dirname, "public")));
 const ASSETS = ["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CAD","USD/CHF","NZD/USD","EUR/JPY","GBP/JPY","EUR/GBP","XAU/USD","BTC/USD"];
 const INTERVALS = new Set(["1min","5min","15min","1h","4h","1day"]);
 const EXPIRIES = [1,2,5,15];
-const cache = new Map(), pending = new Map();
+const cache = new Map(), pending = new Map(), apiHits = new Map();
 let scanCursor = 0;
+// Basic per-IP protection for the public API and the provider quota.
+app.use("/api", (req,res,next) => {
+  const ip=String(req.headers["x-forwarded-for"]||req.socket.remoteAddress||"unknown").split(",")[0].trim();
+  const t=Date.now(), windowMs=60000, max=30;
+  let bucket=apiHits.get(ip);
+  if(!bucket||t-bucket.start>=windowMs)bucket={start:t,count:0};
+  bucket.count++;apiHits.set(ip,bucket);
+  if(bucket.count>max)return res.status(429).json({signal:"WAIT",error:"تم تجاوز حد الطلبات المؤقت؛ حاول بعد دقيقة.",retryAfterSeconds:Math.max(1,Math.ceil((windowMs-(t-bucket.start))/1000))});
+  if(apiHits.size>2000)for(const [key,value] of apiHits)if(t-value.start>windowMs)apiHits.delete(key);
+  next();
+});
 const now = () => new Date().toISOString();
 const intervalMs = i => ({ "1min":60000,"5min":300000,"15min":900000,"1h":3600000,"4h":14400000,"1day":86400000 }[i] || 300000);
 
