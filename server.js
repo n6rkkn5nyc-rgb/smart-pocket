@@ -45,7 +45,7 @@ app.get("/api/health", (_req,res) => res.json({
   disclaimer:"External market feed; not Pocket Option OTC quotes."
 }));
 app.get("/api/assets", (_req,res) => res.json({assets:ASSETS,notice:"هذه أصول السوق العادي؛ لا تمثل أسعار OTC الخاصة بالوسيط."}));
-app.get("/api/tick",(_req,res)=>res.json({symbol:"EUR/USD",tick:liveTick,streamStatus:liveStreamStatus,provider:"Twelve Data",note:"External forex feed; not Pocket Option OTC."}));
+app.get("/api/tick",(_req,res)=>{const ageSeconds=liveTick?Math.max(0,Math.floor((Date.now()-liveTick.receivedAt)/1000)):null;const isFresh=ageSeconds!==null&&ageSeconds<=15;res.json({symbol:"EUR/USD",tick:isFresh?liveTick:null,streamStatus:liveStreamStatus,ageSeconds,isFresh,lastTickAt:liveTick?new Date(liveTick.timestamp*1000).toISOString():null,provider:"Twelve Data",note:"External forex feed; not Pocket Option OTC. A tick older than 15 seconds is not current."});});
 app.get("/api/ticks", (req,res) => {
   res.setHeader("Content-Type","text/event-stream");
   res.setHeader("Cache-Control","no-cache, no-transform");
@@ -168,7 +168,7 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const bearishEngulfing=Boolean(previous&&last.close<last.open&&previous.close>previous.open&&last.open>=previous.close&&last.close<=previous.open);
  const ageMs=Math.max(0,Date.now()-(Date.parse(last.time)+intervalMs("5min")));
  const freshness=ageMs<=180000?"fresh":ageMs<=900000?"delayed":"stale";
- if(!historical&&freshness==="stale"){signal="WAIT";reason="آخر شمعة مكتملة قديمة؛ تم إيقاف الإشارة لتجنب استخدام سعر غير حديث.";}
+ if(!historical&&freshness!=="fresh"){signal="WAIT";reason=freshness==="delayed"?"بيانات الشموع متأخرة؛ تم إيقاف الإشارة حتى تصل بيانات حديثة.":"آخر شمعة مكتملة قديمة؛ تم إيقاف الإشارة لتجنب استخدام سعر غير حديث.";}\n if(!historical&&[1,2].includes(Number(requestedExpiry))){signal="WAIT";reason="مدة 1 أو 2 دقيقة غير مدعومة حالياً بتحليل مستقل على إطار الدقيقة؛ تم تعطيل إشارة الدخول لهذه المدة.";}
  const marketRegime=atrPct>0.002?"high_volatility":trendStrength<0.00015?"sideways": "trending";
  return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":freshness==="delayed"?"DELAYED":"LIVE",reason,technicalScore:signal==="WAIT"?(freshness==="stale"?0:Math.round(Math.max(callScore,putScore)/9*100)):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,entryPrice:price,entryCandleTime:last.time,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
   feedAgeSeconds:Math.round(ageMs/1000),freshness,marketRegime,support:+support.toFixed(6),resistance:+resistance.toFixed(6),candlePatterns:{bullishEngulfing,bearishEngulfing,bodyRatio:+body.toFixed(3)},
