@@ -132,8 +132,8 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const put=[downH,downQ,price<e21,price<e50,momentum<=48&&momentum>=32,bear&&body>=0.45,m?.histogram<0,volatilityOk,trendOk];
  const callScore=call.filter(Boolean).length,putScore=put.filter(Boolean).length;
  let signal="WAIT",reason="الشروط غير مكتملة أو متضاربة؛ لا توجد إشارة دخول.";
- if(enough&&callScore===9){signal="CALL";reason="اتجاه H1 وM15 صاعد، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
- else if(enough&&putScore===9){signal="PUT";reason="اتجاه H1 وM15 هابط، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
+ if(enough&&callScore===9){signal="CALL";reason="اتجاه H1 وM15 صاعد، مع توافق EMA 21/50 وRSI وMACD والشمعة والتذبذب وابتعاد الاتجاه عن السوق الجانبي.";}
+ else if(enough&&putScore===9){signal="PUT";reason="اتجاه H1 وM15 هابط، مع توافق EMA 21/50 وRSI وMACD والشمعة والتذبذب وابتعاد الاتجاه عن السوق الجانبي.";}
  const alignedStack=signal==="CALL"?(e9>e21&&e21>e50&&e50>e200):signal==="PUT"?(e9<e21&&e21<e50&&e50<e200):false;
  const momentumQuality=signal==="CALL"?Math.max(0,1-Math.abs(momentum-60)/20):signal==="PUT"?Math.max(0,1-Math.abs(momentum-40)/20):0;
  const bodyQuality=Math.min(1,body/0.8);
