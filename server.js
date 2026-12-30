@@ -3,7 +3,17 @@ const path = require("path");
 const app = express();
 const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.TWELVEDATA_API_KEY;
-app.use(express.static(path.join(__dirname, "public")));
+app.disable("x-powered-by");
+app.set("trust proxy",1);
+app.use((req,res,next)=>{
+ res.setHeader("X-Content-Type-Options","nosniff");
+ res.setHeader("X-Frame-Options","DENY");
+ res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");
+ res.setHeader("Permissions-Policy","camera=(), microphone=(), geolocation=()");
+ if(req.path.startsWith("/api/"))res.setHeader("Cache-Control","no-store");
+ next();
+});
+app.use(express.static(path.join(__dirname, "public"),{etag:true,maxAge:"5m"}));
 
 const ASSETS = ["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CAD","USD/CHF","NZD/USD","EUR/JPY","GBP/JPY","EUR/GBP","XAU/USD","BTC/USD"];
 const INTERVALS = new Set(["1min","5min","15min","1h","4h","1day"]);
@@ -12,7 +22,7 @@ const cache = new Map(), pending = new Map(), apiHits = new Map();
 let scanCursor = 0;
 // Basic per-IP protection for the public API and the provider quota.
 app.use("/api", (req,res,next) => {
-  const ip=String(req.headers["x-forwarded-for"]||req.socket.remoteAddress||"unknown").split(",")[0].trim();
+  const ip=String(req.ip||req.socket.remoteAddress||"unknown");
   const t=Date.now(), windowMs=60000, max=30;
   let bucket=apiHits.get(ip);
   if(!bucket||t-bucket.start>=windowMs)bucket={start:t,count:0};
@@ -94,8 +104,8 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0){
  const enough=[e20h,e50h,e20q,e50q,e9,e21,e50,momentum,vol,m?.histogram,bb?.upper].every(Number.isFinite);
  const upH=e20h>e50h,upQ=e20q>e50q,downH=e20h<e50h,downQ=e20q<e50q;
  const volatilityOk=atrPct>=0.00002&&atrPct<=0.002;
- const call=[upH,upQ,price>e21,momentum>=52&&momentum<=68,bull&&body>=0.45,m?.histogram>0,volatilityOk];
- const put=[downH,downQ,price<e21,momentum<=48&&momentum>=32,bear&&body>=0.45,m?.histogram<0,volatilityOk];
+ const call=[upH,upQ,price>e21,price>e50,momentum>=52&&momentum<=68,bull&&body>=0.45,m?.histogram>0,volatilityOk];
+ const put=[downH,downQ,price<e21,price<e50,momentum<=48&&momentum>=32,bear&&body>=0.45,m?.histogram<0,volatilityOk];
  const callScore=call.filter(Boolean).length,putScore=put.filter(Boolean).length;
  let signal="WAIT",reason="الشروط غير مكتملة أو متضاربة؛ لا توجد إشارة دخول.";
  if(enough&&callScore===7){signal="CALL";reason="اتجاه H1 وM15 صاعد، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
@@ -111,15 +121,24 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0){
  const checks=[
   {name:"اتجاه H1",ok:upH||downH},{name:"تأكيد اتجاه M15",ok:(upH&&upQ)||(downH&&downQ)},
   {name:"EMA 9/21/50 على M5",ok:(e9>e21&&e21>e50)||(e9<e21&&e21<e50)},
+  {name:"تأكيد السعر مقابل EMA 50",ok:signal==="CALL"?price>e50:signal==="PUT"?price<e50:false},
   {name:"RSI 14",ok:(momentum>=52&&momentum<=68)||(momentum<=48&&momentum>=32)},
   {name:"MACD",ok:signal==="CALL"?m?.histogram>0:signal==="PUT"?m?.histogram<0:false},
   {name:"شمعة تأكيد",ok:body>=0.45&&(bull||bear)},{name:"التذبذب مناسب",ok:volatilityOk}
  ];
- return {symbol,signal,reason,technicalScore:score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
+ const recent=m5.values.slice(-50),support=Math.min(...recent.map(x=>x.low)),resistance=Math.max(...recent.map(x=>x.high));
+ const previous=m5.values.at(-2),bullishEngulfing=Boolean(previous&&last.close>last.open&&previous.close<previous.open&&last.open<=previous.close&&last.close>=previous.open);
+ const bearishEngulfing=Boolean(previous&&last.close<last.open&&previous.close>previous.open&&last.open>=previous.close&&last.close<=previous.open);
+ const ageMs=Math.max(0,Date.now()-(Date.parse(last.time)+intervalMs("5min")));
+ const freshness=ageMs<=180000?"fresh":ageMs<=900000?"delayed":"stale";
+ if(freshness==="stale"){signal="WAIT";reason="آخر شمعة مكتملة قديمة؛ تم إيقاف الإشارة لتجنب استخدام سعر غير حديث.";}
+ const marketRegime=atrPct>0.002?"high_volatility":trendStrength<0.00015?"sideways": "trending";
+ return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":"LIVE",reason,technicalScore:signal==="WAIT"?Math.max(callScore,putScore):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
+  feedAgeSeconds:Math.round(ageMs/1000),freshness,marketRegime,support:+support.toFixed(6),resistance:+resistance.toFixed(6),candlePatterns:{bullishEngulfing,bearishEngulfing,bodyRatio:+body.toFixed(3)},
   rsi:+momentum.toFixed(2),atr:+vol.toFixed(6),atrPercent:+(atrPct*100).toFixed(4),ema9:+e9.toFixed(6),ema21:+e21.toFixed(6),ema50:+e50.toFixed(6),ema200:e200===null?null:+e200.toFixed(6),
   ema20H1:+e20h.toFixed(6),ema50H1:+e50h.toFixed(6),ema20M15:+e20q.toFixed(6),ema50M15:+e50q.toFixed(6),
   macd:m?{line:+m.line.toFixed(7),signal:m.signal===null?null:+m.signal.toFixed(7),histogram:m.histogram===null?null:+m.histogram.toFixed(7)}:null,
-  bollinger:bb,checks,timeframe:"H1 + M15 + M5",expiryMinutes,expirySource:requestedExpiry?"manual":"volatility_and_trend_rule",
+  bollinger:bb,checks,timeframe:"H1 + M15 + M5",expiryMinutes,expirySource:requestedExpiry?"manual":"volatility_and_trend_rule",expiresAt:new Date(Date.now()+expiryMinutes*60000).toISOString(),
   calculatedAt:now(),candleTime:last.time,otcWarning:"هذه بيانات السوق الخارجي وليست أسعار OTC الموثقة من Pocket Option."};
 }
 async function signalFor(symbol,expiry=0){
