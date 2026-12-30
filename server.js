@@ -125,14 +125,13 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const range=Math.max(last.high-last.low,1e-12),body=Math.abs(last.close-last.open)/range,bull=last.close>last.open,bear=last.close<last.open,atrPct=vol/price;
  const enough=[e20h,e50h,e20q,e50q,e9,e21,e50,momentum,vol,m?.histogram,bb?.upper].every(Number.isFinite);
  const upH=e20h>e50h,upQ=e20q>e50q,downH=e20h<e50h,downQ=e20q<e50q;
- const volatilityOk=atrPct>=0.00002&&atrPct<=0.002;
- const call=[upH,upQ,price>e21,price>e50,momentum>=52&&momentum<=68,bull&&body>=0.45,m?.histogram>0,volatilityOk];
- const put=[downH,downQ,price<e21,price<e50,momentum<=48&&momentum>=32,bear&&body>=0.45,m?.histogram<0,volatilityOk];
+ const volatilityOk=atrPct>=0.00002&&atrPct<=0.002,trendStrength=Math.abs((e20h-e50h)/price),trendOk=trendStrength>=0.00015;
+ const call=[upH,upQ,price>e21,price>e50,momentum>=52&&momentum<=68,bull&&body>=0.45,m?.histogram>0,volatilityOk,trendOk];
+ const put=[downH,downQ,price<e21,price<e50,momentum<=48&&momentum>=32,bear&&body>=0.45,m?.histogram<0,volatilityOk,trendOk];
  const callScore=call.filter(Boolean).length,putScore=put.filter(Boolean).length;
  let signal="WAIT",reason="الشروط غير مكتملة أو متضاربة؛ لا توجد إشارة دخول.";
- if(enough&&callScore===8){signal="CALL";reason="اتجاه H1 وM15 صاعد، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
- else if(enough&&putScore===8){signal="PUT";reason="اتجاه H1 وM15 هابط، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
- const trendStrength=Math.abs((e20h-e50h)/price);
+ if(enough&&callScore===9){signal="CALL";reason="اتجاه H1 وM15 صاعد، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
+ else if(enough&&putScore===9){signal="PUT";reason="اتجاه H1 وM15 هابط، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
  const alignedStack=signal==="CALL"?(e9>e21&&e21>e50&&e50>e200):signal==="PUT"?(e9<e21&&e21<e50&&e50<e200):false;
  const momentumQuality=signal==="CALL"?Math.max(0,1-Math.abs(momentum-60)/20):signal==="PUT"?Math.max(0,1-Math.abs(momentum-40)/20):0;
  const bodyQuality=Math.min(1,body/0.8);
@@ -142,11 +141,11 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const expiryMinutes=EXPIRIES.includes(Number(requestedExpiry))?Number(requestedExpiry):smartExpiry;
  const checks=[
   {name:"اتجاه H1",ok:upH||downH},{name:"تأكيد اتجاه M15",ok:(upH&&upQ)||(downH&&downQ)},
-  {name:"EMA 9/21/50 على M5",ok:(e9>e21&&e21>e50)||(e9<e21&&e21<e50)},
-  {name:"تأكيد السعر مقابل EMA 50",ok:signal==="CALL"?price>e50:signal==="PUT"?price<e50:false},
+  {name:"السعر مقابل EMA 21",ok:signal==="CALL"?price>e21:signal==="PUT"?price<e21:false},
+  {name:"السعر مقابل EMA 50",ok:signal==="CALL"?price>e50:signal==="PUT"?price<e50:false},
   {name:"RSI 14",ok:(momentum>=52&&momentum<=68)||(momentum<=48&&momentum>=32)},
   {name:"MACD",ok:signal==="CALL"?m?.histogram>0:signal==="PUT"?m?.histogram<0:false},
-  {name:"شمعة تأكيد",ok:body>=0.45&&(bull||bear)},{name:"التذبذب مناسب",ok:volatilityOk}
+  {name:"شمعة تأكيد",ok:body>=0.45&&(bull||bear)},{name:"التذبذب مناسب",ok:volatilityOk},{name:"الاتجاه ليس جانبياً",ok:trendOk}
  ];
  const recent=m5.values.slice(-50),support=Math.min(...recent.map(x=>x.low)),resistance=Math.max(...recent.map(x=>x.high));
  const previous=m5.values.at(-2),bullishEngulfing=Boolean(previous&&last.close>last.open&&previous.close<previous.open&&last.open<=previous.close&&last.close>=previous.open);
@@ -155,7 +154,7 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const freshness=ageMs<=180000?"fresh":ageMs<=900000?"delayed":"stale";
  if(!historical&&freshness==="stale"){signal="WAIT";reason="آخر شمعة مكتملة قديمة؛ تم إيقاف الإشارة لتجنب استخدام سعر غير حديث.";}
  const marketRegime=atrPct>0.002?"high_volatility":trendStrength<0.00015?"sideways": "trending";
- return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":"LIVE",reason,technicalScore:signal==="WAIT"?(freshness==="stale"?0:Math.round(Math.max(callScore,putScore)/8*100)):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
+ return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":"LIVE",reason,technicalScore:signal==="WAIT"?(freshness==="stale"?0:Math.round(Math.max(callScore,putScore)/9*100)):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,entryPrice:price,entryCandleTime:last.time,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
   feedAgeSeconds:Math.round(ageMs/1000),freshness,marketRegime,support:+support.toFixed(6),resistance:+resistance.toFixed(6),candlePatterns:{bullishEngulfing,bearishEngulfing,bodyRatio:+body.toFixed(3)},
   rsi:+momentum.toFixed(2),atr:+vol.toFixed(6),atrPercent:+(atrPct*100).toFixed(4),ema9:+e9.toFixed(6),ema21:+e21.toFixed(6),ema50:+e50.toFixed(6),ema200:e200===null?null:+e200.toFixed(6),
   ema20H1:+e20h.toFixed(6),ema50H1:+e50h.toFixed(6),ema20M15:+e20q.toFixed(6),ema50M15:+e50q.toFixed(6),
