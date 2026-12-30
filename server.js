@@ -72,10 +72,31 @@ async function candles(symbol, interval, outputsize=180) {
   })().finally(()=>pending.delete(key));
   pending.set(key,task); return task;
 }
-function ema(a,n){if(a.length<n)return null;const k=2/(n+1);let v=a.slice(0,n).reduce((s,x)=>s+x,0)/n;for(const x of a.slice(n))v=x*k+v*(1-k);return v;}
-function rsi(a,n=14){if(a.length<n+1)return null;let g=0,l=0;for(let i=a.length-n;i<a.length;i++){const d=a[i]-a[i-1];if(d>0)g+=d;else l-=d;}if(l===0)return 100;return 100-100/(1+(g/n)/(l/n));}
-function atr(c,n=14){if(c.length<n+1)return null;const tr=[];for(let i=c.length-n;i<c.length;i++){const p=c[i-1].close,x=c[i];tr.push(Math.max(x.high-x.low,Math.abs(x.high-p),Math.abs(x.low-p)));}return tr.reduce((s,x)=>s+x,0)/n;}
-function macd(a){const fast=ema(a,12),slow=ema(a,26);if(fast===null||slow===null)return null;const line=fast-slow,series=[];for(let i=26;i<=a.length;i++){const f=ema(a.slice(0,i),12),s=ema(a.slice(0,i),26);if(f!==null&&s!==null)series.push(f-s);}const signal=ema(series,9);return signal===null?{line,histogram:null,signal:null}:{line,signal,histogram:line-signal};}
+function emaSeries(a,n){
+ const out=Array(a.length).fill(null);if(a.length<n)return out;
+ const k=2/(n+1);let v=a.slice(0,n).reduce((s,x)=>s+x,0)/n;out[n-1]=v;
+ for(let i=n;i<a.length;i++){v=a[i]*k+v*(1-k);out[i]=v;}return out;
+}
+function ema(a,n){const x=emaSeries(a,n);return x.at(-1)??null;}
+function rsi(a,n=14){
+ if(a.length<n+1)return null;let gain=0,loss=0;
+ for(let i=1;i<=n;i++){const d=a[i]-a[i-1];if(d>0)gain+=d;else loss-=d;}
+ let avgGain=gain/n,avgLoss=loss/n;
+ for(let i=n+1;i<a.length;i++){const d=a[i]-a[i-1],g=Math.max(0,d),l=Math.max(0,-d);avgGain=(avgGain*(n-1)+g)/n;avgLoss=(avgLoss*(n-1)+l)/n;}
+ if(avgLoss===0)return 100;const rs=avgGain/avgLoss;return 100-100/(1+rs);
+}
+function atr(c,n=14){
+ if(c.length<n+1)return null;const tr=[];
+ for(let i=1;i<c.length;i++){const p=c[i-1].close,x=c[i];tr.push(Math.max(x.high-x.low,Math.abs(x.high-p),Math.abs(x.low-p)));}
+ if(tr.length<n)return null;let v=tr.slice(0,n).reduce((s,x)=>s+x,0)/n;
+ for(const x of tr.slice(n))v=(v*(n-1)+x)/n;return v;
+}
+function macd(a){
+ if(a.length<34)return null;const fast=emaSeries(a,12),slow=emaSeries(a,26),lines=[];
+ for(let i=0;i<a.length;i++)if(fast[i]!==null&&slow[i]!==null)lines.push(fast[i]-slow[i]);
+ const signalSeries=emaSeries(lines,9),line=lines.at(-1),signal=signalSeries.at(-1);
+ return signal===null?{line,histogram:null,signal:null}:{line,signal,histogram:line-signal};
+}
 function aggregateCandles(minuteCandles,minutes){
  const width=minutes*60000,groups=new Map();
  for(const x of minuteCandles){
