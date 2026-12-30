@@ -187,7 +187,7 @@ app.get("/api/signal",async(req,res)=>{
  const symbol=String(req.query.symbol||"EUR/USD").toUpperCase(),expiry=Number(req.query.expiry)||0;
  try{if(!ASSETS.includes(symbol))return res.status(400).json({signal:"WAIT",error:"الأصل غير مدعوم."});
  if(expiry&&!EXPIRIES.includes(expiry))return res.status(400).json({signal:"WAIT",error:"المدة يجب أن تكون 1 أو 2 أو 5 أو 15 دقيقة."});
- res.json(await signalFor(symbol,expiry));
+ const d=await signalFor(symbol,expiry);const tickAge=liveTick?Math.max(0,Date.now()-liveTick.receivedAt):Infinity;if(!liveTick||tickAge>15000){d.signal="WAIT";d.signalStatus="WAIT";d.technicalScore=0;d.reason="لا يوجد tick لحظي حديث خلال آخر 15 ثانية؛ تم إيقاف إشارة الدخول حتى يعود البث."; }res.json(d);
  }catch(e){res.status(503).json({mode:"unavailable",signal:"WAIT",error:e.message,calculatedAt:now()});}
 });
 // Background scanner evaluates one asset per minute to stay within conservative provider quotas.
