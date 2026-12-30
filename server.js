@@ -36,8 +36,10 @@ const now = () => new Date().toISOString();
 const intervalMs = i => ({ "1min":60000,"5min":300000,"15min":900000,"1h":3600000,"4h":14400000,"1day":86400000 }[i] || 300000);
 
 app.get("/api/health", (_req,res) => res.json({
-  ok:true, provider:API_KEY?"Twelve Data":"not_configured",
-  mode:API_KEY?"live_external_market_data":"unavailable",
+  ok:true, version:"2.1.0", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
+  providerStatus:API_KEY?"configured_not_verified_until_market_request":"missing_key",
+  mode:API_KEY?"configured_unverified":"unavailable",
+  scanner:{mode:"one_asset_per_minute",lastAsset:scanState.lastSymbol,lastUpdatedAt:scanState.updatedAt},
   assets:ASSETS, supportedExpiries:EXPIRIES, updatedAt:now(),
   disclaimer:"External market feed; not Pocket Option OTC quotes."
 }));
@@ -154,7 +156,7 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const freshness=ageMs<=180000?"fresh":ageMs<=900000?"delayed":"stale";
  if(!historical&&freshness==="stale"){signal="WAIT";reason="آخر شمعة مكتملة قديمة؛ تم إيقاف الإشارة لتجنب استخدام سعر غير حديث.";}
  const marketRegime=atrPct>0.002?"high_volatility":trendStrength<0.00015?"sideways": "trending";
- return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":"LIVE",reason,technicalScore:signal==="WAIT"?(freshness==="stale"?0:Math.round(Math.max(callScore,putScore)/9*100)):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,entryPrice:price,entryCandleTime:last.time,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
+ return {symbol,signal,signalStatus:signal==="WAIT"?"WAIT":freshness==="delayed"?"DELAYED":"LIVE",reason,technicalScore:signal==="WAIT"?(freshness==="stale"?0:Math.round(Math.max(callScore,putScore)/9*100)):score,scoreMeaning:"درجة توافق الشروط وليست احتمال ربح",price,entryPrice:price,entryCandleTime:last.time,priceProvider:"Twelve Data",mode:"live_external_market_data",feedFetchedAt:m5.fetchedAt,providerCandleTime:last.time,latestCandleComplete:true,
   feedAgeSeconds:Math.round(ageMs/1000),freshness,marketRegime,support:+support.toFixed(6),resistance:+resistance.toFixed(6),candlePatterns:{bullishEngulfing,bearishEngulfing,bodyRatio:+body.toFixed(3)},
   rsi:+momentum.toFixed(2),atr:+vol.toFixed(6),atrPercent:+(atrPct*100).toFixed(4),ema9:+e9.toFixed(6),ema21:+e21.toFixed(6),ema50:+e50.toFixed(6),ema200:e200===null?null:+e200.toFixed(6),
   ema20H1:+e20h.toFixed(6),ema50H1:+e50h.toFixed(6),ema20M15:+e20q.toFixed(6),ema50M15:+e50q.toFixed(6),
@@ -219,7 +221,7 @@ app.get("/api/backtest",async(req,res)=>{
    nextAllowed=Date.parse(exitBar.time)+60000;
   }
   const development=all.filter(x=>x.period==="development"),outOfSample=all.filter(x=>x.period==="out_of_sample");
-  res.json({symbol,provider:d.provider,mode:"historical_multi_timeframe_simulation",intervals:["H1","M15","M5"],executionResolution:"1min",expiryMinutes:expiry,payoutAssumption:payout,sourceFetchedAt:d.fetchedAt,firstCandle:minute[0].time,lastCandle:minute.at(-1).time,candles:minute.length,split:{developmentPercent:70,outOfSamplePercent:30,splitTime:new Date(splitTime).toISOString()},total:summarizeTrades(all,payout),development:summarizeTrades(development,payout),outOfSample:summarizeTrades(outOfSample,payout),methodology:"The same H1/M15/M5 signal rules are replayed chronologically. Indicators use only fully closed candles available at signal time. Entry is the next one-minute candle open; exit is the close after the selected number of minutes. Only one position is open at a time. The final 30% is reported separately and is not used to tune parameters.",limitations:["لا تشمل النتائج فروق الأسعار أو الانزلاق أو انقطاع البيانات.","نسبة العائد افتراض يدوي وليست نسبة موثقة من الوسيط.","بيانات السوق الخارجي لا تحاكي أسعار OTC الخاصة بالوسيط.","الاختبار التاريخي لا يثبت الأداء المستقبلي؛ يلزم اختبار تجريبي مستقبلي."],sample:all.slice(-100)});
+  res.json({symbol,provider:d.provider,mode:"historical_multi_timeframe_simulation",intervals:["H1","M15","M5"],executionResolution:"1min",expiryMinutes:expiry,payoutAssumption:payout,sourceFetchedAt:d.fetchedAt,firstCandle:minute[0].time,lastCandle:minute.at(-1).time,candles:minute.length,split:{developmentPercent:70,outOfSamplePercent:30,splitTime:new Date(splitTime).toISOString()},validationQuality:outOfSample.length<30?"insufficient_out_of_sample_trades":"minimum_sample_reached",total:summarizeTrades(all,payout),development:summarizeTrades(development,payout),outOfSample:summarizeTrades(outOfSample,payout),methodology:"The same H1/M15/M5 signal rules are replayed chronologically. Indicators use only fully closed candles available at signal time. Entry is the next one-minute candle open; exit is the close after the selected number of minutes. Only one position is open at a time. The final 30% is reported separately and is not used to tune parameters.",limitations:["لا تشمل النتائج فروق الأسعار أو الانزلاق أو انقطاع البيانات.","نسبة العائد افتراض يدوي وليست نسبة موثقة من الوسيط.","بيانات السوق الخارجي لا تحاكي أسعار OTC الخاصة بالوسيط.","الاختبار التاريخي لا يثبت الأداء المستقبلي؛ يلزم اختبار تجريبي مستقبلي."],sample:all.slice(-100)});
  }catch(e){res.status(503).json({error:e.message,mode:"unavailable"});}
 });
 app.get("/api/history",async(req,res)=>{
