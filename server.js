@@ -60,7 +60,7 @@ app.get("/api/ticks", (req,res) => {
   liveClients.add(res);
   res.write("event: status\ndata: "+JSON.stringify({status:liveStreamStatus})+"\n\n");
   if(liveTick)res.write("event: price\ndata: "+JSON.stringify(liveTick)+"\n\n");
-  if(lastObservedTick&&Date.now()-lastObservedTick.timestamp*1000>=15000&&Date.now()-lastObservedTick.timestamp*1000<=600000)res.write("event: delayed_price\\ndata: "+JSON.stringify(lastObservedTick)+"\\n\\n");
+  if(lastObservedTick&&Date.now()-lastObservedTick.timestamp*1000>=15000&&Date.now()-lastObservedTick.timestamp*1000<=600000)res.write("event: delayed_price\ndata: "+JSON.stringify(lastObservedTick)+"\n\n");
   const keepAlive=setInterval(()=>{try{res.write(": keepalive\n\n");}catch{}},20000);
   req.on("close",()=>{clearInterval(keepAlive);liveClients.delete(res);});
 });
