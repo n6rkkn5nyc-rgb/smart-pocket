@@ -208,7 +208,7 @@ async function scanNextAsset(){
  if(scanBusy||!API_KEY)return;
  scanBusy=true;
  const symbol="EUR/USD";
- try{const result=await signalFor(symbol);if(!hasFreshLiveTick()){result.signal="WAIT";result.signalStatus="WAIT";result.technicalScore=0;result.reason="لا يوجد tick لحظي حديث خلال آخر 15 ثانية؛ تم إيقاف نتيجة الفحص."; }scanState.results[symbol]=result;scanState.results[symbol].scanStatus="scanned";console.log("Background scan",symbol,scanState.results[symbol].signal,scanState.results[symbol].freshness||"unknown");}
+ try{const result=await signalFor(symbol);const rawSignal=result.signal,rawReason=result.reason,tickFresh=hasFreshLiveTick();if(!tickFresh){result.signal="WAIT";result.signalStatus="WAIT";result.technicalScore=0;result.reason="لا يوجد tick لحظي حديث خلال آخر 15 ثانية؛ تم إيقاف نتيجة الفحص."; }scanState.results[symbol]=result;scanState.results[symbol].scanStatus="scanned";console.log("Background scan",symbol,"raw="+rawSignal,"final="+result.signal,"freshness="+(result.freshness||"unknown"),"tickFresh="+tickFresh,"rsi="+(result.rsi??"n/a"),"score="+(result.technicalScore??"n/a"),"reason="+String(rawReason||result.reason||"").slice(0,180));}
  catch(e){scanState.results[symbol]={symbol,signal:"WAIT",technicalScore:0,error:e.message,mode:"unavailable",scanStatus:"error",calculatedAt:now()};console.warn("Background scan unavailable",symbol);}
  scanState.lastSymbol=symbol;scanState.updatedAt=now();scanCursor=0;
  scanState.nextScanAt=new Date(Date.now()+300000).toISOString();
