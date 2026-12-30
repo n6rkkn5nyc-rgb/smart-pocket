@@ -38,7 +38,7 @@ const hasFreshLiveTick = () => Boolean(liveTick && Date.now()-liveTick.receivedA
 const intervalMs = i => ({ "1min":60000,"5min":300000,"15min":900000,"1h":3600000,"4h":14400000,"1day":86400000 }[i] || 300000);
 
 app.get("/api/health", (_req,res) => res.json({
-  ok:true, version:"2.2.1", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
+  ok:true, version:"2.2.2", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
   providerStatus:API_KEY?"configured_not_verified_until_market_request":"missing_key",
   mode:API_KEY?"configured_unverified":"unavailable",
   scanner:{mode:"EUR_USD_every_five_minutes",lastAsset:scanState.lastSymbol,lastUpdatedAt:scanState.updatedAt},
