@@ -273,6 +273,8 @@ function connectLivePriceStream(){
       publishLiveEvent("status",{status:liveStreamStatus,details:msg.fails||[]});
       console.log("Twelve Data subscription",liveStreamStatus);
     }else if(msg.event==="price"&&msg.symbol==="EUR/USD"&&Number.isFinite(Number(msg.price))&&Number.isFinite(Number(msg.timestamp))){
+      const providerAgeMs=Date.now()-Number(msg.timestamp)*1000;
+      if(providerAgeMs>15000||providerAgeMs< -5000){liveStreamStatus="stale_tick";publishLiveEvent("status",{status:liveStreamStatus,providerAgeSeconds:Math.floor(providerAgeMs/1000)});return;}
       liveTick={symbol:"EUR/USD",price:Number(msg.price),timestamp:Number(msg.timestamp),receivedAt:Date.now(),provider:"Twelve Data",type:msg.type||"Forex"};
       if(!liveFirstTickLogged){liveFirstTickLogged=true;console.log("First live EUR/USD tick received",liveTick.price,new Date(liveTick.timestamp*1000).toISOString());}
       liveStreamStatus="live";publishLiveEvent("price",liveTick);
