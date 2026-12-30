@@ -282,7 +282,8 @@ app.get("/api/backtest",async(req,res)=>{
    if(signalEnd<nextAllowed)continue;
    const h=h1.filter(x=>x.endTime<=signalEnd),q=m15.filter(x=>x.endTime<=signalEnd),m=m5.slice(0,j+1);
    if(h.length<50||q.length<50)continue;
-   const m1History=m1.filter(x=>Date.parse(x.time)+60000<=signalEnd);\n   const dSignal=analyze(symbol,{values:h},{values:q},{values:m},{values:m1History},0,true);
+   const m1History=m1.filter(x=>Date.parse(x.time)+60000<=signalEnd);
+   const dSignal=analyze(symbol,{values:h},{values:q},{values:m},{values:m1History},0,true);
    if(dSignal.signal==="WAIT")continue;
    const entryIndex=minute.findIndex(x=>Date.parse(x.time)===signalEnd);
    if(entryIndex<0||entryIndex+expiry>minute.length)continue;
