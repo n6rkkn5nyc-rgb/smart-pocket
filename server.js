@@ -60,6 +60,7 @@ app.get("/api/ticks", (req,res) => {
   liveClients.add(res);
   res.write("event: status\ndata: "+JSON.stringify({status:liveStreamStatus})+"\n\n");
   if(liveTick)res.write("event: price\ndata: "+JSON.stringify(liveTick)+"\n\n");
+  if(lastObservedTick&&Date.now()-lastObservedTick.timestamp*1000>=15000&&Date.now()-lastObservedTick.timestamp*1000<=600000)res.write("event: delayed_price\\ndata: "+JSON.stringify(lastObservedTick)+"\\n\\n");
   const keepAlive=setInterval(()=>{try{res.write(": keepalive\n\n");}catch{}},20000);
   req.on("close",()=>{clearInterval(keepAlive);liveClients.delete(res);});
 });
@@ -278,8 +279,10 @@ function connectLivePriceStream(){
       console.log("Twelve Data subscription",liveStreamStatus);
     }else if(msg.event==="price"&&msg.symbol==="EUR/USD"&&Number.isFinite(Number(msg.price))&&Number.isFinite(Number(msg.timestamp))){
       const providerAgeMs=Date.now()-Number(msg.timestamp)*1000;
-      if(providerAgeMs>15000||providerAgeMs< -5000){liveStreamStatus="stale_tick";publishLiveEvent("status",{status:liveStreamStatus,providerAgeSeconds:Math.floor(providerAgeMs/1000)});return;}
-      liveTick={symbol:"EUR/USD",price:Number(msg.price),timestamp:Number(msg.timestamp),receivedAt:Date.now(),provider:"Twelve Data",type:msg.type||"Forex"};liveTickCount++;lastLiveError=null;
+      if(providerAgeMs< -5000||providerAgeMs>600000){liveStreamStatus="stale_tick";publishLiveEvent("status",{status:liveStreamStatus,providerAgeSeconds:Math.floor(providerAgeMs/1000)});return;}
+      const observed={symbol:"EUR/USD",price:Number(msg.price),timestamp:Number(msg.timestamp),receivedAt:Date.now(),provider:"Twelve Data",type:msg.type||"Forex"};lastObservedTick=observed;
+      if(providerAgeMs>15000){liveStreamStatus="stale_tick";publishLiveEvent("delayed_price",observed);publishLiveEvent("status",{status:liveStreamStatus,providerAgeSeconds:Math.floor(providerAgeMs/1000)});return;}
+      liveTick=observed;liveTickCount++;lastLiveError=null;
       if(!liveFirstTickLogged){liveFirstTickLogged=true;console.log("First live EUR/USD tick received",liveTick.price,new Date(liveTick.timestamp*1000).toISOString());}
       liveStreamStatus="live";publishLiveEvent("price",liveTick);
     }else if(msg.event==="status"){
