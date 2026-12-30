@@ -58,7 +58,7 @@ async function candles(symbol, interval, outputsize=180) {
     const data=await response.json();
     if(!response.ok || data.status==="error" || !Array.isArray(data.values)) throw new Error(data.message||"مزود البيانات لم يرجع شموعاً صالحة.");
     let values=data.values.slice().reverse().map(x=>({time:x.datetime,open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close)}))
-      .filter(x=>[x.open,x.high,x.low,x.close].every(Number.isFinite) && x.high>=x.low);
+      .filter(x=>[x.open,x.high,x.low,x.close].every(Number.isFinite) && x.high>=Math.max(x.open,x.close,x.low) && x.low<=Math.min(x.open,x.close,x.high));
     if(values.length<55) throw new Error("عدد الشموع غير كافٍ للتحليل.");
     // Remove the still-forming candle to prevent intrabar repainting.
     const duration=intervalMs(interval), current=Date.now();
@@ -103,12 +103,12 @@ function aggregateCandles(minuteCandles,minutes){
   const t=Date.parse(x.time);if(!Number.isFinite(t))continue;
   const start=Math.floor(t/width)*width;
   let g=groups.get(start);
-  if(!g){g={time:new Date(start).toISOString(),startTime:start,endTime:start+width,open:x.open,high:x.high,low:x.low,close:x.close};groups.set(start,g);}
-  else{g.high=Math.max(g.high,x.high);g.low=Math.min(g.low,x.low);g.close=x.close;}
+  if(!g){g={time:new Date(start).toISOString(),startTime:start,endTime:start+width,open:x.open,high:x.high,low:x.low,close:x.close,count:1};groups.set(start,g);}
+  else{g.high=Math.max(g.high,x.high);g.low=Math.min(g.low,x.low);g.close=x.close;g.count++;}
  }
  const lastTime=Date.parse(minuteCandles.at(-1)?.time||"");
  const completeThrough=Number.isFinite(lastTime)?lastTime+60000:0;
- return [...groups.values()].filter(x=>x.endTime<=completeThrough).sort((a,b)=>a.startTime-b.startTime);
+ return [...groups.values()].filter(x=>x.count===minutes&&x.endTime<=completeThrough).sort((a,b)=>a.startTime-b.startTime);
 }
 function summarizeTrades(trades,payout){
  const wins=trades.filter(x=>x.result==="WIN").length,losses=trades.filter(x=>x.result==="LOSS").length,draws=trades.filter(x=>x.result==="DRAW").length;
@@ -208,8 +208,10 @@ app.get("/api/backtest",async(req,res)=>{
    if(h.length<50||q.length<50)continue;
    const dSignal=analyze(symbol,{values:h},{values:q},{values:m},0,true);
    if(dSignal.signal==="WAIT")continue;
-   const entryIndex=minute.findIndex(x=>Date.parse(x.time)>=signalEnd);
+   const entryIndex=minute.findIndex(x=>Date.parse(x.time)===signalEnd);
    if(entryIndex<0||entryIndex+expiry>minute.length)continue;
+   let contiguous=true;for(let k=entryIndex+1;k<entryIndex+expiry;k++)if(Date.parse(minute[k].time)!==Date.parse(minute[k-1].time)+60000){contiguous=false;break;}
+   if(!contiguous)continue;
    const entry=minute[entryIndex].open,exitBar=minute[entryIndex+expiry-1],exit=exitBar.close;
    const win=dSignal.signal==="CALL"?exit>entry:exit<entry;
    const result=exit===entry?"DRAW":win?"WIN":"LOSS";
