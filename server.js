@@ -130,8 +130,8 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0,historical=false){
  const put=[downH,downQ,price<e21,price<e50,momentum<=48&&momentum>=32,bear&&body>=0.45,m?.histogram<0,volatilityOk];
  const callScore=call.filter(Boolean).length,putScore=put.filter(Boolean).length;
  let signal="WAIT",reason="الشروط غير مكتملة أو متضاربة؛ لا توجد إشارة دخول.";
- if(enough&&callScore===7){signal="CALL";reason="اتجاه H1 وM15 صاعد، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
- else if(enough&&putScore===7){signal="PUT";reason="اتجاه H1 وM15 هابط، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
+ if(enough&&callScore===8){signal="CALL";reason="اتجاه H1 وM15 صاعد، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
+ else if(enough&&putScore===8){signal="PUT";reason="اتجاه H1 وM15 هابط، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
  const trendStrength=Math.abs((e20h-e50h)/price);
  const alignedStack=signal==="CALL"?(e9>e21&&e21>e50&&e50>e200):signal==="PUT"?(e9<e21&&e21<e50&&e50<e200):false;
  const momentumQuality=signal==="CALL"?Math.max(0,1-Math.abs(momentum-60)/20):signal==="PUT"?Math.max(0,1-Math.abs(momentum-40)/20):0;
