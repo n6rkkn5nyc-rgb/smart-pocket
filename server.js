@@ -69,8 +69,12 @@ function analyze(symbol,h1,m15,m5,requestedExpiry=0){
  let signal="WAIT",reason="الشروط غير مكتملة أو متضاربة؛ لا توجد إشارة دخول.";
  if(enough&&callScore===7){signal="CALL";reason="اتجاه H1 وM15 صاعد، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
  else if(enough&&putScore===7){signal="PUT";reason="اتجاه H1 وM15 هابط، مع تأكيد EMA وRSI وMACD والشمعة والتذبذب.";}
- const score=signal==="WAIT"?Math.max(callScore,putScore):100;
  const trendStrength=Math.abs((e20h-e50h)/price);
+ const alignedStack=signal==="CALL"?(e9>e21&&e21>e50&&e50>e200):signal==="PUT"?(e9<e21&&e21<e50&&e50<e200):false;
+ const momentumQuality=signal==="CALL"?Math.max(0,1-Math.abs(momentum-60)/20):signal==="PUT"?Math.max(0,1-Math.abs(momentum-40)/20):0;
+ const bodyQuality=Math.min(1,body/0.8);
+ const trendQuality=Math.min(1,trendStrength/0.001);
+ const score=signal==="WAIT"?Math.max(callScore,putScore):Math.round(80+5*Number(alignedStack)+5*momentumQuality+5*bodyQuality+5*trendQuality);
  const smartExpiry=atrPct>0.0012?1:atrPct>0.00065?2:trendStrength>0.0008&&body>0.6?15:5;
  const expiryMinutes=EXPIRIES.includes(Number(requestedExpiry))?Number(requestedExpiry):smartExpiry;
  const checks=[
