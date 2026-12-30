@@ -188,7 +188,7 @@ async function scanNextAsset(){
 }
 app.get("/api/scan",(_req,res)=>{
  const results=ASSETS.map(symbol=>scanState.results[symbol]||{symbol,signal:"WAIT",technicalScore:0,scanStatus:API_KEY?"pending":"unavailable"});
- const ranked=results.filter(x=>x.signal!=="WAIT"&&x.freshness!=="stale").sort((a,b)=>b.technicalScore-a.technicalScore);
+ const ranked=results.filter(x=>x.signal!=="WAIT"&&x.freshness==="fresh").sort((a,b)=>b.technicalScore-a.technicalScore);
  const scanned=results.filter(x=>x.scanStatus==="scanned"||x.scanStatus==="error").length;
  res.json({scanned,totalAssets:ASSETS.length,completeUniverse:scanned===ASSETS.length,results,bestOpportunity:ranked[0]||null,updatedAt:scanState.updatedAt,lastSymbol:scanState.lastSymbol,nextScanAt:scanState.nextScanAt,scanIntervalSeconds:60,mode:"rotating_background_one_asset_per_minute",note:"يتم فحص أصل واحد كل دقيقة لتقليل استهلاك حصة مزود البيانات. قد يتوقف الفحص أثناء نوم الخدمة المجانية؛ لا تُعد النتائج المعلقة فرصاً."});
 });
