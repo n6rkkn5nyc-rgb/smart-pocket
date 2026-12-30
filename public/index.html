@@ -46,11 +46,11 @@ window.liveTick=null;
   const labels={connecting:"جارٍ الاتصال ببث EUR/USD...",subscribing:"تم الاتصال؛ جارٍ الاشتراك في EUR/USD...",subscribed:"تم الاشتراك؛ بانتظار أول تحديث سعر...",live:"البث المباشر يعمل",disconnected:"انقطع البث؛ جارٍ إعادة الاتصال...",connection_error:"تعذر الاتصال بمزود السعر؛ ستتم إعادة المحاولة",subscription_error:"لم يقبل مزود البيانات اشتراك EUR/USD",stale_tick:"مزود البيانات أرسل سعراً متأخراً؛ تم رفضه ولا توجد إشارة دخول",missing_api_key:"مفتاح مزود البيانات غير مضبوط"};
   statusEl.textContent=labels[d.status]||("حالة البث: "+(d.status||"غير معروفة"));
  });
- stream.addEventListener("price",e=>{
+ stream.addEventListener("delayed_price",e=>{\n  let d;try{d=JSON.parse(e.data)}catch{return;}\n  if(d.symbol!=="EUR/USD"||!Number.isFinite(Number(d.price)))return;\n  const age=Math.max(0,Math.floor((Date.now()-Number(d.timestamp)*1000)/1000));\n  if(age<15||age>600)return;\n  window.liveTick=null;priceEl.textContent=Number(d.price).toFixed(5)+" · متأخر";\n  statusEl.textContent="سعر متأخر منذ "+age+" ثانية · ليس سعراً لحظياً · الإشارة متوقفة WAIT";\n });\n stream.addEventListener("price",e=>{
   let d;try{d=JSON.parse(e.data)}catch{return;}
   if(d.symbol!=="EUR/USD"||!Number.isFinite(Number(d.price)))return;
   const providerAgeMs=Date.now()-Number(d.timestamp)*1000;
-  if(providerAgeMs>15000||providerAgeMs< -5000){window.liveTick=null;priceEl.textContent="غير متاح";statusEl.textContent="وصل تحديث قديم من مزود البيانات؛ تم رفضه وعدم عرضه كسعر لحظي.";return;}
+  if(providerAgeMs>15000||providerAgeMs< -5000){window.liveTick=null;priceEl.textContent="غير متاح";statusEl.textContent="وصل تحديث قديم؛ لن يُعرض كسعر لحظي أو يُستخدم لإشارة دخول.";return;}
   window.liveTick={price:Number(d.price),timestamp:Number(d.timestamp),receivedAt:Date.now()};
   priceEl.textContent=window.liveTick.price.toFixed(5);
   statusEl.textContent="سعر لحظي · "+new Date(window.liveTick.timestamp*1000).toLocaleTimeString("ar")+" · Twelve Data";
