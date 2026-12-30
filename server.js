@@ -19,7 +19,8 @@ const ASSETS = ["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CAD","USD/CHF","NZD
 const INTERVALS = new Set(["1min","5min","15min","1h","4h","1day"]);
 const EXPIRIES = [1,2,5,15];
 const cache = new Map(), pending = new Map(), apiHits = new Map();
-let scanCursor = 0;
+let scanCursor = 0, scanBusy = false;
+const scanState = {results:{},updatedAt:null,lastSymbol:null,nextScanAt:null};
 // Basic per-IP protection for the public API and the provider quota.
 app.use("/api", (req,res,next) => {
   const ip=String(req.ip||req.socket.remoteAddress||"unknown");
@@ -152,19 +153,22 @@ app.get("/api/signal",async(req,res)=>{
  res.json(await signalFor(symbol,expiry));
  }catch(e){res.status(503).json({mode:"unavailable",signal:"WAIT",error:e.message,calculatedAt:now()});}
 });
-// Quota-conscious rotating scan: scans a bounded batch, not all symbols in one burst.
-app.get("/api/scan",async(req,res)=>{
- const limit=Math.min(4,Math.max(1,Number(req.query.limit)||4));
- const batch=Array.from({length:limit},(_,i)=>ASSETS[(scanCursor+i)%ASSETS.length]);
- scanCursor=(scanCursor+limit)%ASSETS.length;
- const results=[];
- for(let i=0;i<batch.length;i+=2){
-  const pair=batch.slice(i,i+2);
-  const part=await Promise.all(pair.map(async symbol=>{try{return await signalFor(symbol);}catch(e){return {symbol,signal:"WAIT",technicalScore:0,error:e.message,mode:"unavailable"};}}));
-  results.push(...part);
- }
- const ranked=results.filter(x=>x.signal!=="WAIT").sort((a,b)=>b.technicalScore-a.technicalScore);
- res.json({scanned:results.length,totalAssets:ASSETS.length,completeUniverse:results.length===ASSETS.length,results,bestOpportunity:ranked[0]||null,nextBatchStartsAt:scanCursor,scannedAt:now(),note:"الفحص دوري على دفعات لتقليل استهلاك حصة مزود البيانات؛ لا تعني نتيجة WAIT أن الأصل غير قابل للتداول."});
+// Background scanner evaluates one asset per minute to stay within conservative provider quotas.
+async function scanNextAsset(){
+ if(scanBusy||!API_KEY)return;
+ scanBusy=true;
+ const symbol=ASSETS[scanCursor];
+ try{scanState.results[symbol]=await signalFor(symbol);scanState.results[symbol].scanStatus="scanned";}
+ catch(e){scanState.results[symbol]={symbol,signal:"WAIT",technicalScore:0,error:e.message,mode:"unavailable",scanStatus:"error",calculatedAt:now()};}
+ scanState.lastSymbol=symbol;scanState.updatedAt=now();scanCursor=(scanCursor+1)%ASSETS.length;
+ scanState.nextScanAt=new Date(Date.now()+60000).toISOString();
+ scanBusy=false;
+}
+app.get("/api/scan",(_req,res)=>{
+ const results=ASSETS.map(symbol=>scanState.results[symbol]||{symbol,signal:"WAIT",technicalScore:0,scanStatus:API_KEY?"pending":"unavailable"});
+ const ranked=results.filter(x=>x.signal!=="WAIT"&&x.freshness!=="stale").sort((a,b)=>b.technicalScore-a.technicalScore);
+ const scanned=results.filter(x=>x.scanStatus==="scanned"||x.scanStatus==="error").length;
+ res.json({scanned,totalAssets:ASSETS.length,completeUniverse:scanned===ASSETS.length,results,bestOpportunity:ranked[0]||null,updatedAt:scanState.updatedAt,lastSymbol:scanState.lastSymbol,nextScanAt:scanState.nextScanAt,scanIntervalSeconds:60,mode:"rotating_background_one_asset_per_minute",note:"يتم فحص أصل واحد كل دقيقة لتقليل استهلاك حصة مزود البيانات. قد يتوقف الفحص أثناء نوم الخدمة المجانية؛ لا تُعد النتائج المعلقة فرصاً."});
 });
 // Historical simulation: signal uses data through candle i only; entry is next candle open, exit after expiry bars.
 app.get("/api/backtest",async(req,res)=>{
@@ -201,4 +205,8 @@ app.get("/api/history",async(req,res)=>{
  try{const d=await candles(symbol,interval,Math.min(500,Math.max(60,Number(req.query.outputsize)||200)));res.json({symbol,interval,provider:d.provider,fetchedAt:d.fetchedAt,values:d.values});}
  catch(e){res.status(503).json({error:e.message,mode:"unavailable"});}
 });
-app.listen(PORT,()=>console.log("SMART POCKET listening on "+PORT));
+app.listen(PORT,()=>{
+ console.log("SMART POCKET listening on "+PORT);
+ const first=setTimeout(()=>scanNextAsset().catch(e=>console.error("Initial scan:",e.message)),5000);first.unref?.();
+ const timer=setInterval(()=>scanNextAsset().catch(e=>console.error("Background scan:",e.message)),60000);timer.unref?.();
+});
