@@ -16,7 +16,7 @@ app.use((req,res,next)=>{
 });
 app.use(express.static(path.join(__dirname, "public"),{etag:true,maxAge:"5m"}));
 
-const ASSETS = ["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CAD","USD/CHF","NZD/USD","EUR/JPY","GBP/JPY","EUR/GBP","XAU/USD","BTC/USD"];
+const ASSETS = ["EUR/USD"];
 const INTERVALS = new Set(["1min","5min","15min","1h","4h","1day"]);
 const EXPIRIES = [1,2,5,15];
 const cache = new Map(), pending = new Map(), apiHits = new Map();
@@ -195,7 +195,7 @@ async function scanNextAsset(){
  if(scanBusy||!API_KEY)return;
  scanBusy=true;
  const symbol="EUR/USD";
- try{scanState.results[symbol]=await signalFor(symbol);scanState.results[symbol].scanStatus="scanned";console.log("Background scan",symbol,scanState.results[symbol].signal,scanState.results[symbol].freshness||"unknown");}
+ try{const result=await signalFor(symbol);const tickAge=liveTick?Math.max(0,Date.now()-liveTick.receivedAt):Infinity;if(!liveTick||tickAge>15000){result.signal="WAIT";result.signalStatus="WAIT";result.technicalScore=0;result.reason="لا يوجد tick لحظي حديث خلال آخر 15 ثانية؛ تم إيقاف نتيجة الفحص."; }scanState.results[symbol]=result;scanState.results[symbol].scanStatus="scanned";console.log("Background scan",symbol,scanState.results[symbol].signal,scanState.results[symbol].freshness||"unknown");}
  catch(e){scanState.results[symbol]={symbol,signal:"WAIT",technicalScore:0,error:e.message,mode:"unavailable",scanStatus:"error",calculatedAt:now()};console.warn("Background scan unavailable",symbol);}
  scanState.lastSymbol=symbol;scanState.updatedAt=now();scanCursor=0;
  scanState.nextScanAt=new Date(Date.now()+60000).toISOString();
