@@ -5,10 +5,10 @@
 </style></head><body><main>
 <div class="brand">POCKET OPTION · SIGNAL ASSISTANT</div><h1>إشارات EUR/USD</h1><p class="muted">إشارات مختصرة للاستخدام اليدوي على Pocket Option</p>
 <section class="card"><div class="row"><label class="muted">زوج التداول</label><div class="metric" style="flex:1;text-align:center;font-weight:800;font-size:20px">EUR/USD</div><select id="asset" hidden aria-hidden="true"><option selected>EUR/USD</option></select><select id="expiry" aria-label="مدة الإشارة"><option value="0">مدة ذكية</option><option value="1">1 دقيقة</option><option value="2">2 دقيقة</option><option value="5">5 دقائق</option><option value="15">15 دقيقة</option></select></div>
-<div class="muted" style="margin-top:14px">الإشارة الحالية</div><div id="signal" class="signal wait">WAIT</div><div id="reason" class="muted">جارٍ الاتصال بمصدر البيانات...</div>
+<div class="metric" style="margin-top:14px;text-align:center"><small>السعر الحالي EUR/USD</small><b id="price" style="font-size:27px">جارٍ التحميل...</b></div><div class="muted" style="margin-top:14px">الإشارة الحالية</div><div id="signal" class="signal wait">WAIT</div><div id="reason" class="muted">جارٍ الاتصال بمصدر البيانات...</div>
 <div class="row" style="margin-top:12px"><button id="refresh">تحليل الآن</button><button id="scan" class="secondary">فرصة EUR/USD</button><button id="auto" class="secondary">تحديث تلقائي: متوقف</button><button id="notify" class="secondary">تفعيل التنبيه</button></div><p id="status" class="muted">بانتظار التحليل...</p><div class="otc-warning">تنبيه: الأسعار من السوق الخارجي وليست أسعار Pocket Option OTC، وقد تختلف عنها.</div></section>
 <section class="card"><b>مؤشرات السوق</b><div class="grid" style="margin-top:12px">
-<div class="metric"><small>السعر</small><b id="price">—</b></div><div class="metric"><small>درجة توافق الشروط</small><b id="score">—</b></div>
+<div class="metric"><small>السعر</small><b>معروض بالأعلى</b></div><div class="metric"><small>درجة توافق الشروط</small><b id="score">—</b></div>
 <div class="metric"><small>RSI 14</small><b id="rsi">—</b></div><div class="metric"><small>ATR %</small><b id="atr">—</b></div>
 <div class="metric"><small>EMA 9 / M5</small><b id="ema9">—</b></div><div class="metric"><small>EMA 21 / M5</small><b id="ema21">—</b></div>
 <div class="metric"><small>EMA 20 / H1</small><b id="e20h">—</b></div><div class="metric"><small>EMA 50 / H1</small><b id="e50h">—</b></div>
