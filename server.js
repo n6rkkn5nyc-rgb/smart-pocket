@@ -18,7 +18,7 @@ app.use(express.static(path.join(__dirname, "public"),{etag:true,maxAge:"5m"}));
 
 const ASSETS = ["EUR/USD"];
 const INTERVALS = new Set(["1min","5min","15min","1h","4h","1day"]);
-const EXPIRIES = [1,2,5,15];
+const EXPIRIES = [5,15];
 const cache = new Map(), pending = new Map(), apiHits = new Map();
 let scanCursor = 0, scanBusy = false;
 const scanState = {results:{},updatedAt:null,lastSymbol:null,nextScanAt:null};
@@ -34,18 +34,19 @@ app.use("/api", (req,res,next) => {
   next();
 });
 const now = () => new Date().toISOString();
+const hasFreshLiveTick = () => Boolean(liveTick && Date.now()-liveTick.receivedAt<=15000 && Date.now()-liveTick.timestamp*1000>=-5000 && Date.now()-liveTick.timestamp*1000<=15000);
 const intervalMs = i => ({ "1min":60000,"5min":300000,"15min":900000,"1h":3600000,"4h":14400000,"1day":86400000 }[i] || 300000);
 
 app.get("/api/health", (_req,res) => res.json({
   ok:true, version:"2.2.1", provider:"Twelve Data", providerKeyConfigured:Boolean(API_KEY),
   providerStatus:API_KEY?"configured_not_verified_until_market_request":"missing_key",
   mode:API_KEY?"configured_unverified":"unavailable",
-  scanner:{mode:"EUR_USD_only_every_five_minutes",lastAsset:scanState.lastSymbol,lastUpdatedAt:scanState.updatedAt},
+  scanner:{mode:"EUR_USD_every_five_minutes",lastAsset:scanState.lastSymbol,lastUpdatedAt:scanState.updatedAt},
   assets:ASSETS, supportedExpiries:[5,15], updatedAt:now(),
   disclaimer:"External market feed; not Pocket Option OTC quotes."
 }));
 app.get("/api/assets", (_req,res) => res.json({assets:ASSETS,notice:"هذه أصول السوق العادي؛ لا تمثل أسعار OTC الخاصة بالوسيط."}));
-app.get("/api/tick",(_req,res)=>{const ageSeconds=liveTick?Math.max(0,Math.floor((Date.now()-liveTick.receivedAt)/1000)):null;const isFresh=ageSeconds!==null&&ageSeconds<=15;res.json({symbol:"EUR/USD",tick:isFresh?liveTick:null,streamStatus:liveStreamStatus,ageSeconds,isFresh,lastTickAt:liveTick?new Date(liveTick.timestamp*1000).toISOString():null,provider:"Twelve Data",note:"External forex feed; not Pocket Option OTC. A tick older than 15 seconds is not current."});});
+app.get("/api/tick",(_req,res)=>{const ageSeconds=liveTick?Math.max(0,Math.floor((Date.now()-liveTick.receivedAt)/1000)):null;const providerAgeSeconds=liveTick?Math.floor((Date.now()-liveTick.timestamp*1000)/1000):null;const isFresh=Boolean(liveTick&&ageSeconds<=15&&providerAgeSeconds>=-5&&providerAgeSeconds<=15);res.json({symbol:"EUR/USD",tick:isFresh?liveTick:null,streamStatus:liveStreamStatus,ageSeconds,providerAgeSeconds,isFresh,lastTickAt:liveTick?new Date(liveTick.timestamp*1000).toISOString():null,provider:"Twelve Data",note:"External forex feed; not Pocket Option OTC. Both receipt age and provider timestamp must be within 15 seconds."});});
 app.get("/api/ticks", (req,res) => {
   res.setHeader("Content-Type","text/event-stream");
   res.setHeader("Cache-Control","no-cache, no-transform");
@@ -187,25 +188,25 @@ app.get("/api/signal",async(req,res)=>{
  const symbol=String(req.query.symbol||"EUR/USD").toUpperCase(),expiry=Number(req.query.expiry)||0;
  try{if(!ASSETS.includes(symbol))return res.status(400).json({signal:"WAIT",error:"الأصل غير مدعوم."});
  if(expiry&&![5,15].includes(expiry))return res.status(400).json({signal:"WAIT",error:"المدد المتاحة حالياً للتحليل المباشر هي 5 أو 15 دقيقة؛ 1 و2 دقيقة معطلتان حتى يتوفر تحليل مستقل موثوق."});
- const d=await signalFor(symbol,expiry);const tickAge=liveTick?Math.max(0,Date.now()-liveTick.receivedAt):Infinity;if(!liveTick||tickAge>15000){d.signal="WAIT";d.signalStatus="WAIT";d.technicalScore=0;d.reason="لا يوجد tick لحظي حديث خلال آخر 15 ثانية؛ تم إيقاف إشارة الدخول حتى يعود البث."; }res.json(d);
+ const d=await signalFor(symbol,expiry);if(!hasFreshLiveTick()){d.signal="WAIT";d.signalStatus="WAIT";d.technicalScore=0;d.reason="لا يوجد tick لحظي حديث خلال آخر 15 ثانية؛ تم إيقاف إشارة الدخول حتى يعود البث."; }res.json(d);
  }catch(e){res.status(503).json({mode:"unavailable",signal:"WAIT",error:e.message,calculatedAt:now()});}
 });
-// Background scanner evaluates one asset per minute to stay within conservative provider quotas.
+// Background scanner evaluates the single supported asset every five minutes.
 async function scanNextAsset(){
  if(scanBusy||!API_KEY)return;
  scanBusy=true;
  const symbol="EUR/USD";
- try{const result=await signalFor(symbol);const tickAge=liveTick?Math.max(0,Date.now()-liveTick.receivedAt):Infinity;if(!liveTick||tickAge>15000){result.signal="WAIT";result.signalStatus="WAIT";result.technicalScore=0;result.reason="لا يوجد tick لحظي حديث خلال آخر 15 ثانية؛ تم إيقاف نتيجة الفحص."; }scanState.results[symbol]=result;scanState.results[symbol].scanStatus="scanned";console.log("Background scan",symbol,scanState.results[symbol].signal,scanState.results[symbol].freshness||"unknown");}
+ try{const result=await signalFor(symbol);if(!hasFreshLiveTick()){result.signal="WAIT";result.signalStatus="WAIT";result.technicalScore=0;result.reason="لا يوجد tick لحظي حديث خلال آخر 15 ثانية؛ تم إيقاف نتيجة الفحص."; }scanState.results[symbol]=result;scanState.results[symbol].scanStatus="scanned";console.log("Background scan",symbol,scanState.results[symbol].signal,scanState.results[symbol].freshness||"unknown");}
  catch(e){scanState.results[symbol]={symbol,signal:"WAIT",technicalScore:0,error:e.message,mode:"unavailable",scanStatus:"error",calculatedAt:now()};console.warn("Background scan unavailable",symbol);}
  scanState.lastSymbol=symbol;scanState.updatedAt=now();scanCursor=0;
- scanState.nextScanAt=new Date(Date.now()+60000).toISOString();
+ scanState.nextScanAt=new Date(Date.now()+300000).toISOString();
  scanBusy=false;
 }
 app.get("/api/scan",(_req,res)=>{
  const results=ASSETS.map(symbol=>scanState.results[symbol]||{symbol,signal:"WAIT",technicalScore:0,scanStatus:API_KEY?"pending":"unavailable"});
  const ranked=results.filter(x=>x.signal!=="WAIT"&&x.freshness==="fresh").sort((a,b)=>b.technicalScore-a.technicalScore);
  const scanned=results.filter(x=>x.scanStatus==="scanned"||x.scanStatus==="error").length;
- res.json({scanned,totalAssets:ASSETS.length,completeUniverse:scanned===ASSETS.length,results,bestOpportunity:ranked[0]||null,updatedAt:scanState.updatedAt,lastSymbol:scanState.lastSymbol,nextScanAt:scanState.nextScanAt,scanIntervalSeconds:300,mode:"EUR_USD_background_scan_every_five_minutes",note:"يتم فحص أصل واحد كل دقيقة لتقليل استهلاك حصة مزود البيانات. قد يتوقف الفحص أثناء نوم الخدمة المجانية؛ لا تُعد النتائج المعلقة فرصاً."});
+ res.json({scanned,totalAssets:ASSETS.length,completeUniverse:scanned===ASSETS.length,results,bestOpportunity:ranked[0]||null,updatedAt:scanState.updatedAt,lastSymbol:scanState.lastSymbol,nextScanAt:scanState.nextScanAt,scanIntervalSeconds:300,mode:"EUR_USD_background_scan_every_five_minutes",note:"يتم فحص EUR/USD كل خمس دقائق لتقليل استهلاك حصة مزود البيانات. قد يتوقف الفحص أثناء نوم الخدمة المجانية؛ لا تُعد النتائج المعلقة فرصاً."});
 });
 // Historical simulation: signal uses data through candle i only; entry is next candle open, exit after expiry bars.
 app.get("/api/backtest",async(req,res)=>{
